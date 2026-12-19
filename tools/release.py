@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import tomllib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -24,9 +25,24 @@ def digest(path: Path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def check_versions(root: Path):
+    """Catch stale version labels before changing any distribution files."""
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    if project["version"] != VERSION:
+        raise ValueError(f"Expected version {VERSION} in pyproject.toml")
+    for filename in ("上手指南.md", "战斗复盘.md", "Rufa同步.md"):
+        title = (root / "docs" / filename).read_text(encoding="utf-8-sig").partition("\n")[0]
+        if not title.startswith(f"# FleetScope {VERSION} "):
+            raise ValueError(f"Expected version {VERSION} in {filename}")
+    title = (root / "licenses" / "NOTICE.txt").read_text(encoding="utf-8-sig").partition("\n")[0]
+    if title != f"FleetScope {VERSION}":
+        raise ValueError(f"Expected version {VERSION} in NOTICE.txt")
+
+
 def package():
     if not EXE.exists() or not REPLAY.exists():
         raise FileNotFoundError("Build FleetScope.spec first")
+    check_versions(ROOT)
     included = [EXE, REPLAY]
     for file in (APP / "_internal").rglob("*"):
         if not file.is_file():

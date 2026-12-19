@@ -1,4 +1,4 @@
-FleetScope 0.9.0
+FleetScope 1.4.0
 Independent local log reader. No endorsement by or affiliation with CCP Games.
 EVE Online is a trademark of CCP hf. The UI mark and graphics are original.
 No customer Gamelogs or game assets are bundled.

@@ -1,6 +1,16 @@
 # FleetScope 1.4.0 · EVE 多角色战斗监控与复盘
 
-Windows x64 中文版。可直接打开 [离线复盘](dist/FleetScope-1.4.0/FleetScopeReplay.exe) 或 [实时监控](dist/FleetScope-1.4.0/FleetScope.exe)。换电脑请完整解压 [1.4.0 程序包](dist/FleetScope-1.4.0-Windows-x64.zip)，保留同级的 _internal 文件夹。
+FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以用中文界面同时看多个角色的输出、承伤、遥修和电容变化，也可以离线复盘一场交火。
+
+[GitHub Releases](https://github.com/jimzxn/fleetscope/releases) · [1.4.0 更新说明](docs/releases/v1.4.0.md) · [监控上手](docs/上手指南.md) · [战斗复盘](docs/战斗复盘.md) · [Rufa 同步](docs/Rufa同步.md)
+
+## 第一次运行
+
+1. 从 Releases 的 **Assets** 下载 `FleetScope-1.4.0-Windows-x64.zip` 和 `SHA256SUMS-1.4.0.txt`。[核对校验值](docs/模块明细与被毁电-1.4.0.md#发布包核对)后完整解压，保留 `_internal` 文件夹。源码压缩包不含 EXE。
+2. 打开 `FleetScopeReplay.exe` 进入离线演示。选择 **Vesper / 白隼** 的 04:52:00 交火，点 **被毁电 → 来袭模块**，双击中和器查看两艘来袭舰船。也可以按 Ctrl+O 导入自己的日志。
+3. 要实时监控时，先关闭复盘窗口再打开 `FleetScope.exe`。两个入口共用设置。按 Ctrl+, 检查日志目录，按 Ctrl+M 切换紧凑模式，按 Ctrl+T 置顶。
+
+## 1.4.0 复盘功能
 
 **双击模块**　在 **毁电明细** 双击中和器，查看每个目标的角色、舰型、次数、实际 GJ、均值 GJ/s、基准 GJ 和估算效率。在 **被毁电** 卡点 **来袭模块**，双击看谁毁了自己的电。切换到按目标或按来源后，双击对象可反查模块。
 
@@ -12,9 +22,9 @@ Windows x64 中文版。可直接打开 [离线复盘](dist/FleetScope-1.4.0/Fle
 
 **同步配装**　选中角色，点 Rufa 或按 Ctrl+Shift+R。从 EFT、Rufa 原生 JSON 或导出的 Stats 预览差异，勾选要同步的字段。关联文件可重复读取。试算复用单独安装的 Rufa 中文版，直接读取已导出的统计无需安装 Rufa。
 
-**先试复盘**　离线入口默认打开三角色合成演示，全程不启动监听。按 Ctrl+O 或将一份或多份英文 Gamelogs 拖入窗口。点击“承伤 + 收修”，在曲线上框选再按 P 播放选区。双击任意秒进入逐秒回放，Ctrl+B 返回。Ctrl+, 可分别设置展开与紧凑两种模式的不透明度。
+**播放选区**　离线入口全程不启动监听。将一份或多份英文 Gamelogs 拖入窗口，点击“承伤 + 收修”，在曲线上框选再按 P 播放选区。双击任意秒进入逐秒回放，Ctrl+B 返回。Ctrl+, 可分别设置展开与紧凑两种模式的不透明度。
 
-[监控说明](docs/上手指南.md) · [复盘指南](docs/战斗复盘.md) · [本机三开回放](回看三开模块与被毁电-1.4.0.lnk) · [验证记录](docs/模块明细与被毁电-1.4.0.md) · [Rufa 同步](docs/Rufa同步.md) · [1.4.0 校验值](dist/SHA256SUMS-1.4.0.txt)
+**三角色回放**　从源码目录将[三份脱敏样本](docs/验证数据/三开回放-1.4.0)一起拖入离线窗口，按[验证记录](docs/模块明细与被毁电-1.4.0.md)核对收发两端的数值。样本与本机快捷方式均不随 Windows 程序包分发。
 
 ![双击中和器查看两艘目标船的毁电量和效率](docs/验证数据/1.4.0-毁电目标.png)
 
@@ -22,15 +32,11 @@ Windows x64 中文版。可直接打开 [离线复盘](dist/FleetScope-1.4.0/Fle
 
 ![电容战三条曲线](docs/验证数据/1.4.0-电容战.png)
 
-**1.3.0**　[程序包](dist/FleetScope-1.3.0-Windows-x64.zip) · [三开回放](回看三开分类与毁电-1.3.0.lnk) · [承伤分类与毁电效率](docs/承伤分类与毁电效率-1.3.0.md)
-
-**历史版本**　保留 [1.2.0 程序包](dist/FleetScope-1.2.0-Windows-x64.zip)、[原火力回放](回看输出与毁电-1.2.0.lnk)、[输出验证](docs/输出与毁电-1.2.0.md)、[1.1.0 程序包](dist/FleetScope-1.1.0-Windows-x64.zip)、[三开回归](docs/三开回归-1.1.0.md) 与 [原三开快捷方式](回看三开测试-1.1.0.lnk)。
+**历史验证**　[1.3.0 承伤分类与毁电效率](docs/承伤分类与毁电效率-1.3.0.md) · [1.2.0 输出与毁电](docs/输出与毁电-1.2.0.md) · [1.1.0 三开回归](docs/三开回归-1.1.0.md) · [三开实测](docs/三开实测-20261219.md) · [初版验证](docs/验证记录.md)
 
 ![三开实测回放](docs/验证数据/20261219-三开回归-1.1.0-承伤收修.png)
 
 ![Rufa 配装同步](docs/验证数据/1.1.0-Rufa同步.png)
-
-**切换入口**　两个标准入口共用设置，同一配置下先关闭一个再打开另一个。本机三开回放快捷方式使用独立配置。Ctrl+M 切换紧凑模式，Ctrl+T 置顶，Ctrl+O 打开历史。保留了 [1.0.0 包](dist/FleetScope-1.0.0-Windows-x64.zip)、[原实测](docs/三开实测-20261219.md)、[0.9.0 包](dist/FleetScope-0.9.0-Windows-x64.zip) 和 [初版验证](docs/验证记录.md)。
 
 ## 项目结构
 
