@@ -1,0 +1,26 @@
+.venv/
+.build/
+build/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.log
+*.tmp
+*.local.json
+
+# Separate Rufa checkout and local Windows distribution
+/rufa/
+/Rufa-zh-CN/
+eve.db
+*.lnk
+
+# Local FleetScope configuration and raw EVE game logs
+settings.json
+monitor.lock
+last-error.txt
+Gamelogs/
+????????_??????_[0-9]*.txt
+.env
+.env.local

@@ -1,0 +1,65 @@
+{
+  "version": "1.1.0",
+  "utc": [
+    "2026.12.19 17:13:23",
+    "2026.12.19 17:16:23"
+  ],
+  "static": {
+    "cropped_intervals": 27,
+    "inactive_windows": 39,
+    "live_vs_raw": 7950,
+    "live_vs_review": 7938,
+    "segments": 3,
+    "combat_rows": 210,
+    "peaks": {
+      "5": {
+        "peak_dps": 322.0,
+        "peak_rep_hp_s": 249.6
+      },
+      "10": {
+        "peak_dps": 255.0,
+        "peak_rep_hp_s": 249.6
+      },
+      "30": {
+        "peak_dps": 228.6,
+        "peak_rep_hp_s": 159.266667
+      }
+    },
+    "hit_count": 26,
+    "damage": 20031,
+    "repairs": 66,
+    "zero_repairs": 27,
+    "actual_hp": 13819.0,
+    "reference_hp": 27456.0,
+    "efficiency_pct": 50.331439
+  },
+  "simulated_arrivals": [
+    {
+      "artificial_skew_ms": 100,
+      "poll_ms": 50,
+      "paired": 92,
+      "released_on_timeout": 0,
+      "unbuffered_mismatched_ticks": 84,
+      "aligned_mismatched_ticks": 0,
+      "final_210_records_equal": true
+    },
+    {
+      "artificial_skew_ms": 200,
+      "poll_ms": 50,
+      "paired": 92,
+      "released_on_timeout": 0,
+      "unbuffered_mismatched_ticks": 168,
+      "aligned_mismatched_ticks": 0,
+      "final_210_records_equal": true
+    },
+    {
+      "artificial_skew_ms": 1200,
+      "poll_ms": 50,
+      "paired": 0,
+      "released_on_timeout": 92,
+      "unbuffered_mismatched_ticks": 964,
+      "aligned_mismatched_ticks": 798,
+      "final_210_records_equal": true
+    }
+  ]
+}

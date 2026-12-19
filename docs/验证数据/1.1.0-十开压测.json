@@ -1,0 +1,42 @@
+{
+  "backend": "windows",
+  "compact": false,
+  "pilots": 10,
+  "bursts": 100,
+  "interval_ms": 153.0,
+  "cold_files": 1121,
+  "ewar_history": true,
+  "expected_lines": 8000,
+  "received_lines": 8000,
+  "paint_samples": 1000,
+  "ms_write_to_paint": {
+    "p50": 60.12,
+    "p95": 94.52,
+    "p99": 199.01,
+    "max": 366.53
+  },
+  "poll_cpu_and_io_ms": {
+    "p50": 2.18,
+    "p95": 6.73,
+    "p99": 17.54,
+    "max": 118.39
+  },
+  "peak_working_set_MiB": 96.1,
+  "elapsed_s": 15.49,
+  "process_core_percent": 20.89,
+  "failures": [],
+  "paints": 109,
+  "samples_by_pilot": [
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100
+  ],
+  "passed": true
+}

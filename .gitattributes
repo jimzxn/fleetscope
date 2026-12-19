@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Keep upstream licenses verbatim and check out Windows replay samples with CRLF.
+licenses/** -text -whitespace
+docs/验证数据/** text=auto eol=crlf
+*.png binary
+*.ico binary

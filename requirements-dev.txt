@@ -1,0 +1,6 @@
+PySide6-Essentials==6.10.3
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pytest==9.2.0
+psutil==7.2.2
+ruff==0.17.8

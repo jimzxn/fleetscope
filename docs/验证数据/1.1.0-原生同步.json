@@ -1,0 +1,15 @@
+{
+  "version": "1.1.0",
+  "platform": "windows",
+  "ok": true,
+  "approx_paper_dps": 54.220726,
+  "volley_hp": 610.56875,
+  "capacity_gj": 412.0,
+  "level": 5,
+  "factor_reload": false,
+  "resync": true,
+  "manual_field_preserved": true,
+  "source_unchanged": true,
+  "shield_hp_s": 85.0,
+  "armor_hp_s": 130.666667
+}

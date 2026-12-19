@@ -1,0 +1,24 @@
+FleetScope 0.9.0
+Independent local log reader. No endorsement by or affiliation with CCP Games.
+EVE Online is a trademark of CCP hf. The UI mark and graphics are original.
+No customer Gamelogs or game assets are bundled.
+
+The Windows runtime includes dynamically loaded components:
+- Python 3.12.13, Python Software Foundation. See LICENSE.Python.txt.
+  https://www.python.org/downloads/release/python-31213/
+- Qt 6.10.3, PySide6 Essentials 6.10.3 and Shiboken6 6.10.3,
+  The Qt Company Ltd. and other contributors, under GNU LGPL v3.
+  See LICENSE.LGPLv3 and LICENSE.GPLv3. These libraries are distributed
+  separately as DLLs and extension modules under _internal, and may be
+  replaced by interface-compatible versions. No restriction is imposed on
+  reverse engineering for debugging modifications to those libraries.
+  Source and related notices:
+  https://download.qt.io/archive/qt/6.10/6.10.3/submodules/
+  https://code.qt.io/cgit/pyside/pyside-setup.git/tree/?h=v6.10.3
+  https://www.qt.io/development/open-source-lgpl-obligations
+- PyInstaller 6.22.3 bootloader. See COPYING.PyInstaller.txt.
+  https://github.com/pyinstaller/pyinstaller
+- The runtime also includes supporting libraries shipped with Python and Qt,
+  including OpenSSL, libffi and Microsoft C/C++ runtime components.
+  https://github.com/openssl/openssl/blob/master/LICENSE.txt
+  https://github.com/libffi/libffi/blob/master/LICENSE

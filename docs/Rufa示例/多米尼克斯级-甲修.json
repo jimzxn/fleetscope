@@ -1,0 +1,22 @@
+{
+  "title": "双甲修",
+  "fit": {
+    "ship_type_id": 645,
+    "modules": [
+      {
+        "type_id": 11359,
+        "charge_type_id": null,
+        "state": "active"
+      },
+      {
+        "type_id": 11359,
+        "charge_type_id": null,
+        "state": "active"
+      }
+    ]
+  },
+  "pilot": {
+    "default_skill_level": 5,
+    "skill_levels": {}
+  }
+}

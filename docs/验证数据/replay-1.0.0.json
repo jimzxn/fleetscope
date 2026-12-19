@@ -1,0 +1,128 @@
+{
+  "version": "1.0.0",
+  "date_prefix_through": "20261218",
+  "method": "static snapshots only",
+  "counts": {
+    "text_files": 1108,
+    "raw_combat": 73332,
+    "raw_confirmed_jump": 1094,
+    "no_listener_or_session": 543,
+    "sessions": 565,
+    "combat_records": 73332,
+    "confirmed_jump": 1094,
+    "undock": 59,
+    "missing_peer": 5,
+    "sessions_with_events": 120,
+    "bystander_events": 5764,
+    "personal_events": 67654,
+    "longest_seconds": 2739,
+    "largest_events": 7430,
+    "segments_with_system": 264,
+    "in_damage_and_received_repairs": 36,
+    "positive_sent_repairs": 74,
+    "window_values_cross_checked": 16440,
+    "intervals_checked": 1476
+  },
+  "variants": [
+    {
+      "gap_seconds": 15,
+      "repair_extends": false,
+      "segments": 848,
+      "types": {
+        "交火": 599,
+        "其他": 130,
+        "后勤": 119
+      },
+      "end_evidence": {
+        "空档": 749,
+        "跳门": 11,
+        "交火前": 81,
+        "记录截止": 7
+      }
+    },
+    {
+      "gap_seconds": 60,
+      "repair_extends": false,
+      "segments": 444,
+      "types": {
+        "交火": 300,
+        "其他": 61,
+        "后勤": 83
+      },
+      "end_evidence": {
+        "空档": 355,
+        "交火前": 53,
+        "跳门": 25,
+        "记录截止": 11
+      }
+    },
+    {
+      "gap_seconds": 90,
+      "repair_extends": false,
+      "segments": 369,
+      "types": {
+        "交火": 250,
+        "其他": 54,
+        "后勤": 65
+      },
+      "end_evidence": {
+        "空档": 270,
+        "交火前": 40,
+        "跳门": 48,
+        "记录截止": 11
+      }
+    },
+    {
+      "gap_seconds": 90,
+      "repair_extends": true,
+      "segments": 315,
+      "types": {
+        "交火": 237,
+        "其他": 57,
+        "后勤": 21
+      },
+      "end_evidence": {
+        "空档": 236,
+        "交火前": 20,
+        "跳门": 48,
+        "记录截止": 11
+      }
+    },
+    {
+      "gap_seconds": 180,
+      "repair_extends": false,
+      "segments": 303,
+      "types": {
+        "交火": 212,
+        "其他": 44,
+        "后勤": 47
+      },
+      "end_evidence": {
+        "空档": 172,
+        "交火前": 31,
+        "跳门": 76,
+        "记录截止": 24
+      }
+    },
+    {
+      "gap_seconds": 600,
+      "repair_extends": true,
+      "segments": 217,
+      "types": {
+        "交火": 163,
+        "其他": 40,
+        "后勤": 14
+      },
+      "end_evidence": {
+        "空档": 59,
+        "交火前": 16,
+        "跳门": 108,
+        "记录截止": 34
+      }
+    }
+  ],
+  "partition_equal": true,
+  "one_leg_per_segment": true,
+  "anchor_gap_rule_verified": true,
+  "interval_equivalence": true
+}

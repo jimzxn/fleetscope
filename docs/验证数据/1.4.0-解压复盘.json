@@ -1,0 +1,38 @@
+{
+  "version": "1.4.0",
+  "ok": true,
+  "qt": "windows",
+  "offline_entry": true,
+  "stage": "complete",
+  "demo_segments": 7,
+  "in_neut_gj": 7853.0,
+  "in_neut_efficiency_pct": 52.58,
+  "incoming_neut_sources": 2,
+  "cap_module_groups": 6,
+  "selected_seconds": 101,
+  "selection_totals": [
+    15075.0,
+    76142.0,
+    52937.0,
+    30164.0,
+    -1152.0,
+    0.0,
+    3997.0
+  ],
+  "incoming_sources": 3,
+  "csv_columns": 66,
+  "csv_rows": 101,
+  "opacity": [
+    94,
+    61
+  ],
+  "outgoing_targets": 2,
+  "neut_efficiency_pct": 87.04,
+  "outgoing_neut_targets": 2,
+  "out_neut_gj": 1880.0,
+  "out_damage_hp": 170393.0,
+  "class_chart": true,
+  "listener_started": false,
+  "snapshot_segments": 3,
+  "elapsed_ms": 1245
+}

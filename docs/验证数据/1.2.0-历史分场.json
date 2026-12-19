@@ -1,0 +1,140 @@
+{
+  "version": "1.2.0",
+  "date_prefix_through": "20261219",
+  "method": "static snapshots only",
+  "counts": {
+    "text_files": 1121,
+    "raw_combat": 75048,
+    "raw_confirmed_jump": 1137,
+    "no_listener_or_session": 549,
+    "sessions": 572,
+    "combat_records": 75048,
+    "confirmed_jump": 1137,
+    "undock": 60,
+    "missing_peer": 5,
+    "sessions_with_events": 125,
+    "bystander_events": 5918,
+    "personal_events": 69216,
+    "longest_seconds": 2739,
+    "largest_events": 7430,
+    "segments_with_system": 256,
+    "in_damage_and_received_repairs": 39,
+    "positive_sent_repairs": 75,
+    "out_neut_count": 588,
+    "out_neut_gj": 127437.0,
+    "out_damage": 8752076.0,
+    "multi_class_segments": 29,
+    "window_values_cross_checked": 19914,
+    "class_curve_seconds_checked": 95713,
+    "intervals_checked": 1488
+  },
+  "variants": [
+    {
+      "gap_seconds": 15,
+      "repair_extends": false,
+      "segments": 867,
+      "isolated_zero_repairs": 531,
+      "types": {
+        "后勤": 86,
+        "交火": 623,
+        "其他": 158
+      },
+      "end_evidence": {
+        "记录截止": 8,
+        "空档": 763,
+        "跳门": 12,
+        "交火前": 84
+      }
+    },
+    {
+      "gap_seconds": 60,
+      "repair_extends": false,
+      "segments": 442,
+      "isolated_zero_repairs": 221,
+      "types": {
+        "后勤": 51,
+        "交火": 315,
+        "其他": 76
+      },
+      "end_evidence": {
+        "记录截止": 14,
+        "空档": 353,
+        "跳门": 26,
+        "交火前": 49
+      }
+    },
+    {
+      "gap_seconds": 90,
+      "repair_extends": false,
+      "segments": 372,
+      "isolated_zero_repairs": 168,
+      "types": {
+        "后勤": 42,
+        "交火": 265,
+        "其他": 65
+      },
+      "end_evidence": {
+        "记录截止": 14,
+        "空档": 272,
+        "跳门": 44,
+        "交火前": 42
+      }
+    },
+    {
+      "gap_seconds": 90,
+      "repair_extends": true,
+      "segments": 337,
+      "isolated_zero_repairs": 168,
+      "types": {
+        "后勤": 14,
+        "交火": 256,
+        "其他": 67
+      },
+      "end_evidence": {
+        "记录截止": 14,
+        "空档": 252,
+        "跳门": 44,
+        "交火前": 27
+      }
+    },
+    {
+      "gap_seconds": 180,
+      "repair_extends": false,
+      "segments": 310,
+      "isolated_zero_repairs": 112,
+      "types": {
+        "后勤": 30,
+        "交火": 226,
+        "其他": 54
+      },
+      "end_evidence": {
+        "记录截止": 25,
+        "空档": 180,
+        "跳门": 72,
+        "交火前": 33
+      }
+    },
+    {
+      "gap_seconds": 600,
+      "repair_extends": true,
+      "segments": 226,
+      "isolated_zero_repairs": 111,
+      "types": {
+        "后勤": 9,
+        "交火": 173,
+        "其他": 44
+      },
+      "end_evidence": {
+        "记录截止": 36,
+        "空档": 65,
+        "跳门": 107,
+        "交火前": 18
+      }
+    }
+  ],
+  "all_personal_events_except_isolated_zeros_assigned_once": true,
+  "one_leg_per_segment": true,
+  "anchor_gap_rule_verified": true,
+  "interval_equivalence": true,
+  "damage_groups_and_neutralizers_verified": true
+}

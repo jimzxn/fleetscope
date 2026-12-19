@@ -1,0 +1,38 @@
+{
+  "start_utc": "2026.12.19 15:30:28",
+  "end_utc": "2026.12.19 15:32:23",
+  "files": 1117,
+  "active_count": 1,
+  "counts": {
+    "lines": 139,
+    "combat": 134
+  },
+  "events": {
+    "hit_out": 75,
+    "neut_out": 23,
+    "miss_out": 24,
+    "point_seen": 8,
+    "scram_seen": 4
+  },
+  "issues": {},
+  "log_time_to_poll_seconds": {
+    "50": 1.29,
+    "95": 1.719,
+    "99": 1.73,
+    "100": 1.73
+  },
+  "poll_to_qt_paint_ms": {
+    "50": 44.469,
+    "95": 79.206,
+    "99": 83.605,
+    "100": 83.605
+  },
+  "sampled_lines": 134,
+  "painted_lines": 134,
+  "read_poll_duration_ms": {
+    "50": 1.245,
+    "95": 9.246,
+    "99": 10.959,
+    "100": 25.995
+  }
+}

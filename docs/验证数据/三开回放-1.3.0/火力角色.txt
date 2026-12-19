@@ -1,0 +1,41 @@
+﻿Listener: 火力角色
+Session Started: 2026.12.19 17:13:23
+[ 2026.12.19 17:13:36 ] (combat) 1364 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:13:37 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:13:37 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:13:41 ] (combat) 1186 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:13:46 ] (combat) 874 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:13:52 ] (combat) 1610 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:13:57 ] (combat) 700 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:01 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:14:01 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:14:02 ] (combat) 1124 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:14:07 ] (combat) 832 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:12 ] (combat) 817 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:17 ] (combat) 928 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:14:22 ] (combat) 301 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:25 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:14:25 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:14:27 ] (combat) 784 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:32 ] (combat) 249 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:37 ] (combat) 831 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:42 ] (combat) 880 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:59 ] (combat) 475 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:59 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:14:59 ] (combat) <color=0xff7fffff>310 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:15:04 ] (combat) 756 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:15:09 ] (combat) 704 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:14 ] (combat) 812 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:15:19 ] (combat) Your 800mm Repeating Cannon II misses 承伤角色 completely
+[ 2026.12.19 17:15:23 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:15:23 ] (combat) <color=0xff7fffff>257 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:15:24 ] (combat) 698 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:29 ] (combat) 824 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:15:34 ] (combat) 543 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:39 ] (combat) 199 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:44 ] (combat) 461 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:47 ] (combat) <color=0xff7fffff>327 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:15:47 ] (combat) <color=0xff7fffff>293 GJ</color> energy neutralized 承伤角色[TEST](Babaroga) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:15:49 ] (combat) 411 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:54 ] (combat) 1097 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:15:59 ] (combat) 571 to 承伤角色[TEST](Babaroga) - 800mm Repeating Cannon II - Grazes

@@ -1,0 +1,107 @@
+﻿Listener: 承伤角色
+Session Started: 2026.12.19 17:13:23
+[ 2026.12.19 17:13:36 ] (combat) 1364 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:13:37 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:13:37 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:13:41 ] (combat) 1186 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:13:46 ] (combat) 874 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:13:49 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:13:49 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:13:49 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:13:52 ] (combat) 1610 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:13:55 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:13:55 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:13:55 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:13:57 ] (combat) 700 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:01 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:14:01 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:14:01 ] (combat) 317 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:01 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:01 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:02 ] (combat) 1124 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:14:07 ] (combat) 832 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:07 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:07 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:07 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:12 ] (combat) 817 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:13 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:13 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:13 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:17 ] (combat) 928 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:14:19 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:19 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:19 ] (combat) 369 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:22 ] (combat) 301 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:25 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:14:25 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:14:25 ] (combat) 301 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:25 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:25 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:27 ] (combat) 784 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:31 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:31 ] (combat) 364 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:31 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:32 ] (combat) 249 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:37 ] (combat) 831 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:37 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:37 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:37 ] (combat) 246 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:42 ] (combat) 880 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:14:43 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:43 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:43 ] (combat) 47 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:14:59 ] (combat) 475 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:14:59 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:14:59 ] (combat) <color=0xffe57f7f>310 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:15:03 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:03 ] (combat) 47 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:03 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:04 ] (combat) 756 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:15:09 ] (combat) 704 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:09 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:09 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:09 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:14 ] (combat) 812 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:15:15 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:15 ] (combat) 395 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:15 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:19 ] (combat) 火力角色 misses you completely - 800mm Repeating Cannon II
+[ 2026.12.19 17:15:21 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:21 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:21 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:23 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:15:23 ] (combat) <color=0xffe57f7f>257 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:15:24 ] (combat) 698 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:27 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:27 ] (combat) 282 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:27 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:29 ] (combat) 824 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Glances Off
+[ 2026.12.19 17:15:33 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:33 ] (combat) 398 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:33 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:34 ] (combat) 543 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:39 ] (combat) 199 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:39 ] (combat) 197 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:39 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:39 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:44 ] (combat) 461 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:45 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:45 ] (combat) 44 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:45 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:47 ] (combat) <color=0xffe57f7f>327 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Corpus X-Type Heavy Energy Neutralizer
+[ 2026.12.19 17:15:47 ] (combat) <color=0xffe57f7f>293 GJ</color> energy neutralized 火力角色[TEST](Vargur) - Heavy Energy Neutralizer II
+[ 2026.12.19 17:15:49 ] (combat) 411 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:15:51 ] (combat) 410 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:52 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:52 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:54 ] (combat) 1097 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Hits
+[ 2026.12.19 17:15:57 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:58 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:58 ] (combat) 264 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:15:59 ] (combat) 571 from 火力角色[TEST](Vargur) - 800mm Repeating Cannon II - Grazes
+[ 2026.12.19 17:16:03 ] (combat) 416 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:16:04 ] (combat) 154 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:16:04 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:16:10 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:16:10 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II
+[ 2026.12.19 17:16:10 ] (combat) 0 remote armor repaired by 后勤角色[TEST](Exequror) - Medium Remote Armor Repairer II

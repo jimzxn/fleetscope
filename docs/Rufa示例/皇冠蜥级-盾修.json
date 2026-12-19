@@ -1,0 +1,22 @@
+{
+  "title": "盾修与传电",
+  "fit": {
+    "ship_type_id": 11985,
+    "modules": [
+      {
+        "type_id": 3608,
+        "charge_type_id": null,
+        "state": "active"
+      },
+      {
+        "type_id": 12102,
+        "charge_type_id": null,
+        "state": "active"
+      }
+    ]
+  },
+  "pilot": {
+    "default_skill_level": 5,
+    "skill_levels": {}
+  }
+}
