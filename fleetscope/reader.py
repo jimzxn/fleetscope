@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import weakref
 from contextlib import suppress
 from dataclasses import dataclass, field
 from itertools import count
@@ -95,6 +96,53 @@ class Batch:
     elapsed: float = 0
     aligned_pairs: int = 0
     aligned_timeouts: int = 0
+    # Original file order, independent of the PairBuffer's coalesced changes.
+    # Entries are created only for open subscriptions, never stored in a Session.
+    shared_lines: list[tuple[str, object, bytes | None]] = field(default_factory=list, repr=False)
+
+
+@dataclass(slots=True, weakref_slot=True)
+class LineSubscription:
+    generation: int
+    offset: int
+    token: object = field(default_factory=object)
+
+
+# Generations identify live cursors across watcher restarts and independent windows.
+# Neither a dormant cursor nor a cancelled subscription is kept alive here.
+_ACTIVE: weakref.WeakValueDictionary[int, Cursor] = weakref.WeakValueDictionary()
+
+
+def _identity(stat):
+    return stat.st_dev, stat.st_ino, getattr(stat, "st_birthtime_ns", 0)
+
+
+def subscribe_lines(path: Path, header: Header, generation: int) -> LineSubscription | None:
+    """Authorize only *future* bytes, including when the worker is behind the writer."""
+    cursor = _ACTIVE.get(generation)
+    if not cursor or cursor.path != path or cursor.header != header or cursor.stalled:
+        return None
+    try:
+        with open_log(path) as f:
+            st = os.fstat(f.fileno())
+            offset, prefix, tail = cursor.offset, cursor.prefix, cursor.tail
+            if _identity(st) != cursor.identity or st.st_size < offset:
+                return None
+            head = f.read(HEADER_SIZE)
+            if not head.startswith(prefix) or parse_header(head) != header:
+                return None
+            f.seek(offset - len(tail))
+            if f.read(len(tail)) != tail:
+                return None
+            # Re-check EOF after validation. A pending half-line started before consent.
+            start = os.fstat(f.fileno()).st_size
+            if start < st.st_size or generation != cursor.generation or cursor.stalled:
+                return None
+    except (OSError, ValueError):
+        return None
+    subscription = LineSubscription(generation, start)
+    cursor.subscription = weakref.ref(subscription)
+    return subscription
 
 
 class Cursor:
@@ -115,6 +163,7 @@ class Cursor:
         self.stalled = False
         self.finished_header = False
         self.initial = False
+        self.subscription = None
 
     def failed(self, message: str) -> Change | None:
         if self.error == message:
@@ -125,17 +174,17 @@ class Cursor:
             return Change(self.path, self.header, self.generation, error=message)
         return None
 
-    def read(self, live: bool) -> list[Change]:
+    def read(self, live: bool, batch: Batch | None = None) -> list[Change]:
         try:
             with open_log(self.path) as f:
-                return self._read(f, live)
+                return self._read(f, live, batch)
         except (OSError, ValueError) as err:
             issue = self.failed("日志已移除" if isinstance(err, FileNotFoundError) else "日志读取失败")
             return [issue] if issue else []
 
-    def _read(self, f, live: bool) -> list[Change]:
+    def _read(self, f, live: bool, batch: Batch | None = None) -> list[Change]:
         st = os.fstat(f.fileno())
-        ident = (st.st_dev, st.st_ino, getattr(st, "st_birthtime_ns", 0))
+        ident = _identity(st)
         size = st.st_size
         replaced = self.identity != ident or size < self.offset
         if not replaced and size == self.offset and self.updated == st.st_mtime_ns and not self.stalled:
@@ -151,6 +200,8 @@ class Cursor:
         if replaced:
             if self.header:
                 changes.append(Change(self.path, self.header, self.generation, error="日志已轮换"))
+                _ACTIVE.pop(self.generation, None)
+            self.subscription = None
             self.generation = next(GENERATIONS)
             self.identity = ident
             self.header = None
@@ -174,7 +225,9 @@ class Cursor:
                 self.error = ""
                 return changes
             self.offset = max(0, size - BLOCK)
+            self.tail = b""  # Re-reading from the beginning after an incomplete header.
             self.skip = self.offset > 0
+            _ACTIVE[self.generation] = self
         partial = opening and self.offset > 0
         f.seek(self.offset)
         data = f.read(min(size - self.offset, BLOCK))
@@ -187,24 +240,42 @@ class Cursor:
         change = Change(
             self.path, self.header, self.generation, live=visible, gap=self.stalled, partial=partial
         )
+        grant = self.subscription() if self.subscription and visible and not opening and batch else None
+        if grant and grant.generation != self.generation:
+            grant = None
+        position = self.offset - len(data) - len(self.pending)
         parts = (self.pending + data).split(b"\n")
         self.pending = parts.pop()
         if self.skip and parts:
-            parts.pop(0)
+            position += len(parts.pop(0)) + 1
             self.skip = False
         if len(self.pending) > MAX_LINE:
+            if grant and self.offset - len(self.pending) >= grant.offset:
+                batch.shared_lines.append((self.header.pilot, grant.token, None))
             self.pending = b""
             self.skip = True
             change.discarded += 1
         for line in parts:
+            share = grant and position >= grant.offset
+            position += len(line) + 1
             if len(line) > MAX_LINE:
+                if share:
+                    batch.shared_lines.append((self.header.pilot, grant.token, None))
                 change.discarded += 1
                 continue
-            record = parse_record(line)
+            try:
+                record = parse_record(line)
+            except (ValueError, OverflowError):
+                # A malformed rich-text entity must not lose the rest of this read.
+                record = None
             if record is not None:
                 change.records.append(record)
+                if share and (record.channel == "combat" or record.event and record.event.kind == "cap_low"):
+                    batch.shared_lines.append((self.header.pilot, grant.token, line.removesuffix(b"\r")))
             elif line.startswith(b"[ ") and b"(combat)" in line:
                 change.discarded += 1
+                if share:
+                    batch.shared_lines.append((self.header.pilot, grant.token, None))
         if opening or change.records or change.discarded or self.stalled:
             changes.append(change)
         self.error = ""
@@ -290,7 +361,7 @@ class LiveReader:
         batch.files = len(self.index)
         if not batch.error:
             for p, cur in list(self.active.items()):
-                changes = cur.read(live=self.started and not self.outage)
+                changes = cur.read(live=self.started and not self.outage, batch=batch)
                 batch.changes.extend(changes)
                 if cur.error:
                     batch.failures += 1

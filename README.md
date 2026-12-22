@@ -1,8 +1,53 @@
-# FleetScope 2.0.0b4 · EVE 多角色战斗监控与复盘
+# FleetScope 2.1 · EVE 多角色战斗监控与复盘
 
-FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以用中文界面同时看多个角色的输出、承伤、遥修和电容变化，也可以离线复盘一场交火。
+FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以同时监控多个角色，和队友共享战斗数据，战后沿同一条时间轴复盘整支队伍。
 
-## 2.0 公网联机测试版
+**[下载 Windows x64 版](https://github.com/jimzxn/fleetscope/releases/download/v2.1.0/FleetScope-2.1.0-Windows-x64.zip)** · [四人演示录像](https://github.com/jimzxn/fleetscope/releases/download/v2.1.0/FleetScope-2.1.0-Demo.fsroom) · [2.1 更新说明与校验值](docs/releases/v2.1.0.md)
+
+关闭旧版，完整解压到新目录，保留 `_internal`。运行 `FleetScope.exe` 开始实时监控。只想看录像时运行 `FleetScopeReplay.exe`，按 **Ctrl+O → 房间回放** 打开演示文件，无需启动游戏。
+
+## 2.1 全队复盘
+
+从 **房间回放 → 全队复盘 → 角色对比** 进入。左侧勾选角色，顶部勾选输出、承伤、收修、给修、净电容、毁电和被毁电。每个角色固定一种颜色，所有曲线按游戏 UTC 对齐。按住 Ctrl 点击可单看一个人或一项指标。
+
+![四名合成角色的七项同轴对比](docs/验证数据/2.0.0b8-七项对比.png)
+
+单击固定某一秒，双击查看战斗原文。拖选时间段后可以查看区间总量和逐笔明细。[自选指标示例](docs/验证数据/2.0.0b8-自选指标.png) · [逐笔原文示例](docs/验证数据/2.0.0b6-逐笔原文.png) · [战斗复盘指南](docs/战斗复盘.md)
+
+## 和队友一起录制
+
+1. 在实时监控中按 **Ctrl+J** 创建房间。给每名队友私发一份一次性邀请，批准加入后可先用模拟数据验证连接。公网穿透使用 iroh 公共测试中继，直连时对端可能看到你的 IP。也可以选 **仅局域网**。
+2. 征得队友同意后，至少一人开启 **录制房间**。每个人勾选自己要共享统计的角色，愿意提供逐笔明细的角色再勾 **战斗原文**。两项默认关闭，只有开启后新增的战斗行和缺电提示会作为原文发送。其他成员可以保存，撤回不会删除已有记录。
+3. 战后等「待发」和「转发」消失再停录，点 **回放上次录制**。只有统计快照的角色可在房间表格中回看。已有 2.0 Beta 6 至 Beta 8 的原文录像也能直接复盘。
+
+[联机说明与隐私](docs/联机测试.md) · [监控上手](docs/上手指南.md) · [Rufa 同步](docs/Rufa同步.md) · [历史版本](https://github.com/jimzxn/fleetscope/releases)
+
+<details>
+<summary>2.0 测试版更新和验证记录</summary>
+
+**Beta 8** 在 **房间回放 → 全队复盘 → 角色对比** 中支持自由勾选输出、承伤、收修、给修、净电容、毁电和被毁电。默认显示全部七项。Ctrl + 点击指标可单看，点 **组合** 可切换到承伤加收修、输出加毁电或电容战。侧栏的当前速率和区间总量跟随勾选。已有 Beta 6、Beta 7 原文录制可以直接使用。
+
+![四名合成角色的七项同轴对比](docs/验证数据/2.0.0b8-七项对比.png)
+
+[只选收修和三项电容指标](docs/验证数据/2.0.0b8-自选指标.png) · [Beta 8 操作与验证记录](docs/releases/v2.0.0b8.md)
+
+**Beta 7** 在 **房间回放 → 全队复盘 → 角色对比** 中，将所有有战斗片段的角色按游戏 UTC 对齐。各角色固定一种颜色，勾选要对比的人，移动鼠标同时查看该秒的输出、承伤和给修。可单独放大一个指标、查看区间总量，双击曲线查当秒原文。可直接使用 Beta 6 已录到原文的 .fsroom 文件。
+
+![四名合成角色的输出、承伤和给修对比](docs/验证数据/2.0.0b7-角色对比.png)
+
+[只对比部分角色的输出](docs/验证数据/2.0.0b7-输出对比.png) · [Beta 7 操作与验证记录](docs/releases/v2.0.0b7.md)
+
+**Beta 6** 支持[按角色共享战斗原文和全队复盘](docs/联机测试.md#战斗原文和全队复盘)。开战前至少一人点 **录制房间**，队友各自勾选角色，再自选 **战斗原文**。默认关闭，只共享开启后新增的战斗行和缺电提示。打完在 **房间回放 → 全队复盘** 看各角色曲线和同时段合计，双击曲线看该秒原文。原文含目标和装备等信息，其他成员可以保存，撤回不会清除已有录制。
+
+![脱敏三角色的全队复盘](docs/验证数据/2.0.0b6-全队复盘.png)
+
+[筛选和定位逐笔原文](docs/验证数据/2.0.0b6-逐笔原文.png) · [Beta 6 验证记录](docs/releases/v2.0.0b6.md)
+
+**Beta 5** 支持[录制和回放整个房间](docs/联机测试.md#录制和回放整个房间)。征得队友同意后，在大厅勾选本次录制或入房后点 **录制房间**。默认关闭，离房自动保存。在任一程序按 **Ctrl+O → 房间回放** 打开 .fsroom。保存内容为昵称和实际收到的共享统计，各成员可独立录制，撤回不会删除已有记录。本版也修复了同名角色旧采样遮挡有效数据、房主退出后仍重连和初始化期间退出慢的问题。
+
+![三开脱敏样本的多人房间回放](docs/验证数据/2.0.0b5-房间回放.png)
+
+[Beta 5 验证记录和异地实测步骤](docs/releases/v2.0.0b5.md)
 
 **Beta 4** 本机和联机窗口可分别点 **收起**。横条默认并排显示各角色的承伤 DPS，点指标名可换成输出、收修、净电等指标。点 **竖表** 可看多列。点 **监视列** 或右键表头选择要看的列，按住列名左右拖动可调整顺序。两个窗口分别保存显示偏好。收起和隐藏列不会停止共享。
 
@@ -14,11 +59,7 @@ FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以
 
 **Beta 2** 修复了成员直连正常、角色却因系统钟差显示延迟或离线的问题。改用本机单调时钟判断更新间隔，异步合计各成员的最新结果。3 秒未更新标黄，满 10 秒暂停计入合计。与 Beta 1 使用相同的房间协议。
 
-在实时监控中点 **联机**（Ctrl+J）。输入昵称创建房间，复制一次性邀请私发给队友。队友使用同一版 FleetScope 加入，房主批准后双方可以点 **发送模拟数据** 验证互通，无需启动 EVE。真实角色需逐个勾选。每个新成员需要新邀请。关闭房间窗口或切入回放会退出房间。
-
-仅创建或加入公网房间时使用 iroh 公共测试中继，尝试 UDP 穿透，成功后自动直连。默认不共享角色。测试中继有流量限制，网络受限时连接可能失败。可选 **仅局域网**。请先阅读[联机测试、隐私与故障排查](docs/联机测试.md)。
-
-[GitHub Releases](https://github.com/jimzxn/fleetscope/releases) · [1.4.0 更新说明](docs/releases/v1.4.0.md) · [监控上手](docs/上手指南.md) · [战斗复盘](docs/战斗复盘.md) · [Rufa 同步](docs/Rufa同步.md)
+</details>
 
 ## 1.6.1 承伤类型与伤害比例
 
@@ -72,6 +113,8 @@ FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以
 
 - fleetscope/events.py 负责从英文日志的文字、颜色和富文本角色结构提取事件。
 - fleetscope/room.py 与 room_wire.py 负责临时房间、邀请、穿透、消息校验与转发。room_metrics.py 只提取允许共享的指标，room_dialog.py 负责房间窗口。
+- fleetscope/room_lines.py 限定原文授权范围。room_recording.py 读写 .fsroom，room_viewer.py 回放房间统计，room_review.py 复用单机曲线分析已共享的战斗原文。
+- fleetscope/room_comparison.py 按游戏 UTC 对齐各角色的单人片段，room_plot.py 绘制同轴曲线，room_compare_view.py 负责选择角色和读取同一秒的数值。
 - fleetscope/reader.py 与 tasks.py 负责只读轮询、会话轮换、文件偏移和后台任务。
 - fleetscope/engine.py 与 details.py 负责单角色滚动窗口、角色详情和互修验算。rounds.py 负责遥修和毁电分轮及速率。
 - fleetscope/alignment.py 负责本机角色的事件对齐。efficiency.py、repairs.py 与 neutralizers.py 负责双向模块的基准和效率。
@@ -104,7 +147,9 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 & .\.venv\Scripts\python.exe -m fleetscope --review-only --review-self-test --config-dir .build\qa\replay
 & .\.venv\Scripts\python.exe -m fleetscope --rufa-self-test --config-dir .build\qa\rufa
 & .\.venv\Scripts\python.exe -m tools.field_regression --directory docs\验证数据\三开回放-1.4.0 --output .build\qa\rounds --screenshots
+& .\.venv\Scripts\python.exe -m tools.room_regression --output .build\qa\room-replay
 & .\.venv\Scripts\python.exe -m tools.audit_replay --through 20261219
+& .\.venv\Scripts\python.exe -m tools.room_comparison_regression --output .build\qa\room-comparison
 ~~~
 
 以下是本机特定数据集的验算和模拟监听压测入口。field_regression 使用 2026-12-19 17:13:23 至 17:16:23 UTC 的三个会话，按 100、200 和 1,200 毫秒的模拟差值写入临时目录。默认只输出匿名统计，加 --local-replay 会另外生成脱敏的本机回放文件。

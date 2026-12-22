@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 import tomllib
 from pathlib import Path
@@ -30,19 +31,45 @@ def check_versions(root: Path):
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     if project["version"] != VERSION:
         raise ValueError(f"Expected version {VERSION} in pyproject.toml")
-    for filename in ("上手指南.md", "战斗复盘.md", "Rufa同步.md"):
+    for filename in ("上手指南.md", "战斗复盘.md", "Rufa同步.md", "联机测试.md"):
         title = (root / "docs" / filename).read_text(encoding="utf-8-sig").partition("\n")[0]
         if not title.startswith(f"# FleetScope {VERSION} "):
             raise ValueError(f"Expected version {VERSION} in {filename}")
     title = (root / "licenses" / "NOTICE.txt").read_text(encoding="utf-8-sig").partition("\n")[0]
     if title != f"FleetScope {VERSION}":
         raise ValueError(f"Expected version {VERSION} in NOTICE.txt")
+    for filename in ("version.txt", "version-replay.txt"):
+        resource = (root / "assets" / filename).read_text(encoding="utf-8")
+        for key in ("FileVersion", "ProductVersion"):
+            if f"StringStruct('{key}', '{VERSION}')" not in resource:
+                raise ValueError(f"Expected {key} {VERSION} in {filename}")
+
+
+def check_executable(path: Path):
+    """Read the compiled Windows resources too, in case the build directory was reused."""
+    from PyInstaller.utils.win32.versioninfo import read_version_info_from_executable
+
+    info = read_version_info_from_executable(str(path))
+    labels = {field.name: field.val for field in info.kids[0].kids[0].kids}
+    if labels.get("OriginalFilename") != path.name or any(
+        labels.get(key) != VERSION for key in ("FileVersion", "ProductVersion")
+    ):
+        raise ValueError(f"Unexpected executable or version in {path.name}")
+    numeric = tuple(map(int, re.findall(r"\d+", VERSION)))
+    if len(numeric) == 3:
+        numeric += (0,)
+    for name in ("fileVersion", "productVersion"):
+        ms, ls = getattr(info.ffi, name + "MS"), getattr(info.ffi, name + "LS")
+        if (ms >> 16, ms & 65535, ls >> 16, ls & 65535) != numeric:
+            raise ValueError(f"Unexpected numeric {name} in {path.name}")
 
 
 def package():
     if not EXE.exists() or not REPLAY.exists():
         raise FileNotFoundError("Build FleetScope.spec first")
     check_versions(ROOT)
+    for path in (EXE, REPLAY):
+        check_executable(path)
     if not (APP / "_internal" / "iroh" / "iroh_ffi.dll").is_file():
         raise FileNotFoundError("Missing iroh network runtime")
     included = [EXE, REPLAY]

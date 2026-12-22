@@ -368,10 +368,14 @@ class Library(QDialog):
         self.catalog = []
         self.paths = []
         self.demo = False
+        self.room_replay = False
         self.review = True
         self.directory = directory
         self.setMinimumSize(695, 415)
         root, heading = standard(self, "战斗回放", 865, 548)
+        self.room_btn = button(" 房间回放", "folder", "打开已录制的多人房间日志（.fsroom）")
+        self.room_btn.clicked.connect(self.use_recording)
+        heading.addWidget(self.room_btn)
         self.demo_btn = button(" 三角色演示", "play", kind="accent")
         self.demo_btn.clicked.connect(self.use_demo)
         heading.addWidget(self.demo_btn)
@@ -507,6 +511,10 @@ class Library(QDialog):
                     self.grid.item(i, j).setSelected(True)
         self.grid.blockSignals(False)
         self.status()
+
+    def use_recording(self):
+        self.room_replay = True
+        self.accept()
 
     def use_demo(self):
         self.demo = True

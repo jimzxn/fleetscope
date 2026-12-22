@@ -1,9 +1,9 @@
-FleetScope 2.0.0b4
+FleetScope 2.1.0
 Independent local log reader. No endorsement by or affiliation with CCP Games.
 EVE Online is a trademark of CCP hf. The UI mark and graphics are original.
 No customer Gamelogs or game assets are bundled.
 
-Network rooms are optional. The public beta uses n0's public development
+Network rooms are optional. Public rooms use n0's public development
 relays to connect consenting peers. Offline replay never starts a room.
 
 The Windows runtime includes dynamically loaded components:

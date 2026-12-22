@@ -293,6 +293,117 @@ def run(app, destination: Path | None, *, offline_entry=False) -> int:
             assert w.watcher is None and not w.workers
             data["listener_started"] = False
             data["snapshot_segments"] = len(v.fights)
+            data["stage"] = "room-replay"
+            from .events import timestamp
+            from .room_metrics import sample_rows
+            from .room_recording import RoomRecorder, RoomRecording
+            from .room_review import RoomReview
+            from .room_viewer import RoomViewer
+
+            members = [
+                dict(id="a", name="指挥", age=0, route="本机", rows=sample_rows("a", 1700000000)),
+                dict(id="b", name="后勤", age=4, route="中继 172 ms", rows=sample_rows("b", 1700003600)),
+                dict(id="c", name="观察员", age=0, route="直连 35 ms", rows=[]),
+            ]
+            first, second = (m["rows"][0]["pilot"] for m in members[:2])
+            combat = [
+                ("a", first, "[ 2026.01.01 00:00:00 ] (combat) <b>600</b> to Test - Railgun II - Hits"),
+                ("b", second, "[ 2026.01.01 00:00:02 ] (combat) 400 to Test - Warrior II - Hits"),
+                ("a", first, "[ 2026.01.01 00:00:04 ] (combat) 320 from Test - Heavy Pulse Laser II - Hits"),
+                ("b", second, "[ 2026.01.01 00:00:04 ] (combat) 420 remote shield boosted to Ally - Module"),
+                ("a", first, "[ 2026.01.01 00:00:07 ] (combat) 1100 to Test - Railgun II - Hits"),
+                ("b", second, "[ 2026.01.01 00:00:09 ] (combat) 420 remote shield boosted to Ally - Module"),
+                ("a", first, "[ 2026.01.01 00:00:09 ] (combat) 420 remote shield boosted by Ally - Module"),
+                ("a", first, "[ 2026.01.01 00:00:12 ] (combat) 250 from Test - Heavy Pulse Laser II - Hits"),
+                ("a", first, "[ 2026.01.01 00:00:05 ] (combat) 420 remote shield boosted by Ally - Module"),
+                (
+                    "a",
+                    first,
+                    "[ 2026.01.01 00:00:06 ] (combat) 50 remote capacitor transmitted by Ally - Cap",
+                ),
+                ("b", second, "[ 2026.01.01 00:00:06 ] (combat) +80 GJ energy drained from Test - Nosferatu"),
+            ]
+            for second_ in ("05", "10"):
+                prefix = f"[ 2026.01.01 00:00:{second_} ] (combat) "
+                effect = "200 GJ</color> energy neutralized Test - Neut II"
+                combat.append(("a", first, prefix + "<color=0xffe57f7f>" + effect))
+                combat.append(("b", second, prefix + "<color=0xff7fffff>" + effect))
+            with RoomRecorder(root) as writer:
+                writer.append(members, {(m["id"], r["pilot"]): m["age"] for m in members for r in m["rows"]})
+                writer.append_logs(combat)
+            with RoomRecording(writer.path) as recording:
+                viewer = RoomViewer(w, recording)
+                invisible(viewer)
+                for width in (5, 30, 10):
+                    viewer.periods.button(width).click()
+                    assert viewer.table.item(2, 1).text() == "2 / 2 有效"
+                    assert "延迟" in viewer.table.item(1, 2).text() and "观察员" in viewer.people.text()
+                capture(viewer, "room-replay")
+                data["stage"] = "room-combat"
+                assert viewer.review.isEnabled()
+                review = RoomReview(viewer, recording, viewer.periods.checkedId())
+                try:
+                    invisible(review)
+                    assert review.job.wait(5000)
+                    app.processEvents()
+                    curves, lines = review.chart, review.lines
+                    assert review.pages.currentWidget() is curves and len(curves.fights) == 2
+                    curves.pilots.setCurrentIndex(curves.pilots.findData(first))
+                    assert curves.view.stats[0].total == 1700 and curves.view.stats[1].total == 570
+                    curves.combined.click()
+                    assert len(curves.series.members) == 2 and curves.view.stats[0].total == 2100
+                    assert curves.view.stats[3].total == 840 and curves.view.curves[0][7] == 210
+                    capture(review, "room-combat")
+                    curves.select(2, 4)
+                    curves.play.click()
+                    assert review.pages.currentWidget() is lines and lines.model.rowCount() == 3
+                    lines.grid.selectRow(2)
+                    assert lines.original.toPlainText() == combat[3][2]
+                    lines.locate.click()
+                    assert review.pages.currentWidget() is curves and curves.series.fight.pilot == second
+                    assert curves.series.fight.start + curves.pin == timestamp("2026.01.01 00:00:04")
+                    curves.open.click()
+                    assert lines.model.rowCount() == len(combat) and lines.original.isReadOnly()
+                    assert lines.original.toPlainText() == combat[0][2]
+                    capture(review, "room-combat-lines")
+                    data["room_combat_lines"] = lines.model.rowCount()
+                    data["stage"] = "room-comparison"
+                    lines.back.click()
+                    curves.compare.click()
+                    page = review.comparison
+                    assert page.job.wait(5000)
+                    app.processEvents()
+                    assert review.pages.currentWidget() is page and set(page.pilots) == {first, second}
+                    assert page.lanes == ALL_LANES and len(set(page.roster.colors.values())) == 2
+                    page.locate(timestamp("2026.01.01 00:00:06"))
+                    assert page.roster.values(first) == [60, 32, 105, None, -15, None, 40]
+                    assert page.roster.values(second) == [40, 0, None, 84, 8, 40, None]
+                    capture(review, "room-comparison")
+                    data["compared_pilots"] = len(page.pilots)
+                    data["compared_metrics"] = len(page.lanes)
+                    for lane in (0, 1, 3):
+                        page.metrics.button(lane).click()
+                    assert page.plot.lanes == (2, 4, 5, 6)
+                    page.totals.click()
+                    assert page.roster.values(first) == [840, -350, 0, 400]
+                    assert page.roster.values(second) == [0, 80, 400, 0]
+                    capture(review, "room-comparison-custom")
+                    page.rates.click()
+                    page.roster.choose({second})
+                    page.set_lanes((3,))
+                    page.locate(timestamp("2026.01.01 00:00:04"))
+                    assert page.plot.pilots == (second,) and page.plot.lanes == (3,)
+                    page.plot.inspect.emit(page.pin)
+                    assert lines.model.rowCount() == 1 and lines.original.toPlainText() == combat[3][2]
+                    lines.locate.click()
+                    assert review.pages.currentWidget() is page and page.pin == page.start + 4
+                    page.back.click()
+                    assert review.pages.currentWidget() is curves and curves.series.fight.pilot == second
+                finally:
+                    review.close()
+                viewer.close()
+            assert not w.watcher and not w.workers and w.room_dialog is None
+            data["room_replay_members"] = len(members)
             w.close()
             cfg = Settings.read(target)
             assert cfg.compact_opacity == 61 and cfg.opacity == 94 and cfg.smooth == 14

@@ -5,7 +5,16 @@ import pytest
 from fleetscope import VERSION
 from tools.release import ROOT, check_versions
 
-LABELS = ("pyproject.toml", "licenses/NOTICE.txt", "docs/上手指南.md", "docs/战斗复盘.md", "docs/Rufa同步.md")
+LABELS = (
+    "pyproject.toml",
+    "licenses/NOTICE.txt",
+    "docs/上手指南.md",
+    "docs/战斗复盘.md",
+    "docs/Rufa同步.md",
+    "docs/联机测试.md",
+    "assets/version.txt",
+    "assets/version-replay.txt",
+)
 
 
 def test_release_labels_match_application():

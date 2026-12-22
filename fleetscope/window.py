@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -271,9 +272,42 @@ class MainWindow(QMainWindow):
         self.bar.room.setText(" " + (status or "联机"))
         self.bar.room.setFixedWidth(91 if status else 79)
 
+    @property
+    def recording_dir(self):
+        return self.config_path.parent / "RoomLogs"
+
+    def open_recording(self, path=None, *, parent=None):
+        from .room_recording import RoomRecording
+        from .room_viewer import RoomViewer
+
+        parent = parent or self
+        if self.room_dialog and self.room_dialog.client:
+            QMessageBox.information(parent, "房间回放", "请先离开当前房间再回放。房主离开将解散房间。")
+            return
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(
+                parent, "选择房间日志", str(self.recording_dir), "FleetScope 房间日志 (*.fsroom)"
+            )
+        if not path:
+            return
+        self.pause()
+        if self.reviewing:
+            self.review.stop_preview()
+        try:
+            with RoomRecording(Path(path)) as recording:
+                viewer = RoomViewer(parent, recording)
+                try:
+                    viewer.exec()
+                finally:
+                    viewer.deleteLater()
+        except (ValueError, OSError):
+            QMessageBox.warning(parent, "房间回放", "无法打开房间日志。请检查文件是否可读且包含有效录制。")
+
     def start_watch(self):
         if not self.watch_enabled:
             return
+        if self.room_dialog and self.room_dialog.client:
+            self.room_dialog.stop_sharing()
         if self.watcher:
             self.watcher.stop()
         self.fleet = LiveFleet()
@@ -298,6 +332,8 @@ class MainWindow(QMainWindow):
     def consume(self, batch: Batch):
         prev = self.fleet.last_batch
         self.fleet.apply(batch)
+        if self.room_dialog and self.room_dialog.client:
+            self.room_dialog.collect_logs(batch)
         changed = batch.changes or (prev.error, prev.files, prev.failures, prev.pending) != (
             batch.error,
             batch.files,
@@ -905,6 +941,8 @@ class MainWindow(QMainWindow):
         if not urls or not all(url.isLocalFile() and not url.host() for url in urls):
             return []
         paths = [Path(url.toLocalFile()) for url in urls]
+        if len(paths) == 1 and paths[0].suffix.lower() == ".fsroom":
+            return paths
         return paths if all(p.suffix.lower() == ".txt" for p in paths) else []
 
     def dragEnterEvent(self, event):
@@ -926,7 +964,9 @@ class MainWindow(QMainWindow):
             self.review.stop_preview()
         dlg = Library(self.directory, self)
         if dlg.exec():
-            if dlg.demo:
+            if dlg.room_replay:
+                self.open_recording()
+            elif dlg.demo:
                 self.open_review_demo()
             elif dlg.paths:
                 self.load_history(dlg.paths, review=dlg.review)
@@ -934,6 +974,9 @@ class MainWindow(QMainWindow):
 
     def load_history(self, paths, *, review=False):
         if self.busy:
+            return
+        if len(paths) == 1 and paths[0].suffix.lower() == ".fsroom":
+            self.open_recording(paths[0])
             return
         self.busy = True
         self.review_after_load = review

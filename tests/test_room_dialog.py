@@ -12,6 +12,7 @@ from fleetscope.engine import Session
 from fleetscope.events import Event, Header, Record
 from fleetscope.profiles import Settings
 from fleetscope.room_metrics import sample_rows
+from fleetscope.room_recording import RoomRecording
 from fleetscope.style import configure, rate
 from fleetscope.window import MainWindow
 
@@ -63,6 +64,9 @@ class StubRoom:
     def publish(self, rows):
         self.published = rows
 
+    def drain_logs(self):
+        return [], 0
+
 
 @pytest.fixture
 def dialog(app, tmp_path, monkeypatch):
@@ -84,6 +88,34 @@ def pilot(name):
     session = Session(Header(name, now - 120), Path("hidden-log"))
     session.append(Record(now, "combat", Event(now, "hit_out", 1234, peer="secret-target")))
     return session
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_exit_drains_authorised_tail_and_marks_timeout(dialog, finished):
+    dialog.host.click()
+    client = dialog.client
+    line = "[ 2026.12.19 17:14:13 ] (combat) 500 to Training Dummy - Laser - Hits"
+    queue = [("peer", "Bravo", line)]
+
+    def drain():
+        result = queue.copy()
+        queue.clear()
+        return result, 0
+
+    def wait_stopped(timeout):
+        assert not client.state()["active"] and timeout <= 1
+        queue.append(("peer", "Alpha", line))
+        return finished
+
+    client.status.update(log_supported=True, log_pilots=[])
+    client.drain_logs = drain
+    client.wait_stopped = wait_stopped
+    dialog.record.click()
+    dialog.shutdown()
+    with RoomRecording(dialog.last_path) as recording:
+        # Bravo was received before this recording started.
+        assert [name for _, name, _ in recording.load_combat().lines] == ["Alpha"]
+        assert recording.log_gaps == int(not finished)
 
 
 def test_opt_in_new_pilots_sample_and_main_window_replay(dialog):
@@ -275,6 +307,123 @@ def test_late_duplicate_from_older_host_does_not_count_twice(dialog):
     d.refresh()
     assert "延迟" in d.table.item(0, 2).text()
     assert d.table.item(1, 1).text() == "1 / 1 有效"
+
+
+def test_live_and_recorded_duplicate_prefers_fresh_pilot_over_frozen_heartbeat(dialog, monkeypatch):
+    d = dialog
+    tick = 1000
+    monkeypatch.setattr(room_dialog, "monotonic", lambda: tick)
+    d.host.click()
+    members = d.client.status["members"]
+    members[0]["age"] = 0.1
+    tick += 11
+    guest = member("后勤", 0.2)
+    guest["rows"][0]["pilot"] = members[0]["rows"][0]["pilot"]
+    members.append(guest)
+    d.refresh()
+    assert "离线" in d.table.item(0, 2).text()
+    assert "1 / 2" in d.table.item(2, 1).text()
+    assert d.table.item(2, 3).text() == rate(guest["rows"][0]["windows"]["10"]["dps"])
+    d.record.click()
+    d.record.click()
+    with RoomRecording(d.last_path) as recording:
+        table = room_dialog.RoomTable()
+        assert table.display(recording.frame_at(0), 10, playback=True) == (1, 2)
+        assert "离线" in table.item(0, 2).text()
+        table.close()
+    first = members[0]["rows"][0]
+    first.update(at=first["at"] + 1, reason="日志静默", windows={})
+    d.refresh()
+    assert "1 / 2" in d.table.item(2, 1).text()
+
+
+def test_recording_opt_in_reconnect_withdraw_and_end(dialog, monkeypatch):
+    d = dialog
+    d.auto_record.click()
+    d.close()
+    d.main.open_room()
+    assert not d.auto_record.isChecked()
+    d.host.click()
+    assert not d.recorder and not d.main.recording_dir.exists()
+    d.leave.click()
+    tick = 10.0
+    monkeypatch.setattr(time, "monotonic", lambda: tick)
+    d.auto_record.click()
+    d.host.click()
+    assert d.recorder and d.record.isChecked() and not d.auto_record.isChecked()
+    state = d.client.status
+    original = state["members"]
+    guest = member("后勤", 0.1)
+    original.append(guest)
+    guest["rows"] = sample_rows("后勤", int(time.time()) - 3600)
+    tick += 0.5
+    d.collapse.click()
+    d.refresh()
+    assert d.quick_record.isVisible()
+    d.stop_sharing()
+    tick += 0.5
+    state.update(ready=False, members=[])
+    d.refresh()
+    assert d.recorder and d.record.isEnabled()
+    tick += 0.5
+    guest["rows"] = []
+    state.update(ready=True, members=original)
+    d.refresh()
+    tick += 0.5
+    state.update(active=False, status="已解散")
+    d.refresh()
+    assert not d.recorder and d.last_file.isVisible() and not d.timer.isActive()
+    with RoomRecording(d.last_path) as recording:
+        assert not recording.recovered and recording.duration_ms == 2000
+        assert len(recording.frame_at(450)) == 1
+        assert recording.frame_at(500)[1]["rows"][0]["age"] == 0.1
+        assert not recording.frame_at(1000)
+        assert not recording.frame_at(1500)[1]["rows"]
+        assert len(recording.frame_at(500)[1]["rows"]) == 1
+    assert "后勤" not in d.main.cfg.pilots
+    d.host.click()
+    assert d.recorder is None
+
+
+@pytest.mark.parametrize("end", ["close", "demo", "leave", "fold"])
+def test_end_recording_on_every_exit(dialog, end):
+    d = dialog
+    d.host.click()
+    d.record.click()
+    recorder = d.recorder
+    d.collapse.click()
+    if end == "close":
+        d.main.close()
+    elif end == "demo":
+        d.main.start_demo()
+    elif end == "leave":
+        d.leave.click()
+    else:
+        d.quick_record.click()
+        assert d.client and d.timer.isActive() and d.fold.folded
+    assert d.recorder is None and not d.record.isChecked()
+    with RoomRecording(recorder.path) as recording:
+        assert not recording.recovered and len(recording.frame_at(0)) == 1
+    recorder.path.rename(recorder.path.with_suffix(".closed"))
+
+
+def test_disk_problem_does_not_stop_the_room(dialog, monkeypatch):
+    d = dialog
+    d.host.click()
+    d.record.click()
+    recorder = d.recorder
+
+    def fail(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(recorder, "append", fail)
+    d.refresh()
+    assert d.client and d.timer.isActive() and not d.recorder
+    assert "录制已停止" in d.notice.text()
+    with RoomRecording(recorder.path) as recording:
+        assert recording.recovered and recording.frame_at(0)
+    d.record.click()
+    assert d.recorder and d.recorder.path != recorder.path
 
 
 def test_room_table_periods_age_totals_compact_and_pinning(dialog, app):

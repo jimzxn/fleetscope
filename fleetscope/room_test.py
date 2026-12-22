@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
+from pathlib import Path
 
+from .engine import LiveFleet, Session
+from .events import Header, parse_record
 from .room import RoomClient
-from .room_metrics import sample_rows
+from .room_metrics import build_rows, sample_rows
+from .room_recording import RoomRecorder, RoomRecording
 
 
 def probe(public=False):
     clients = []
+    feeds = {}
     started = time.monotonic()
     paths = []
 
@@ -28,7 +34,11 @@ def probe(public=False):
                 if not state["active"]:
                     raise RuntimeError(state["status"])
                 if state["ready"]:
-                    c.publish(sample_rows(state["me"], int(time.time())))
+                    now = int(time.time())
+                    if c in feeds:
+                        c.publish(build_rows(feeds[c], {c.name}, now, {}))
+                    else:
+                        c.publish(sample_rows(state["me"], now))
             state = client.state()
             if predicate(state):
                 return state
@@ -43,19 +53,79 @@ def probe(public=False):
         host.command("approve", request["id"])
         state = wait(guest, lambda s: len(s["members"]) == 2 and all(m["rows"] for m in s["members"]))
         elapsed = round(time.monotonic() - started, 2)
-        for _ in range(12 if public else 2):
-            paths.append(state["members"][0]["route"])
-            time.sleep(0.5)
-            state = wait(guest, lambda s: s["ready"] and all(m["rows"] for m in s["members"]))
+        # Simulated display rows cannot share logs. Exercise the normal live
+        # path with isolated in-memory sessions, never the user's log files.
+        at = int(time.time())
+        stamp = time.strftime("%Y.%m.%d %H:%M:%S", time.gmtime(at))
+        sent = []
+        received = {c: [] for c in clients}
+        for i, c in enumerate(clients):
+            if not c.state()["log_supported"]:
+                raise RuntimeError("联机原文协商失败")
+            line = f"[ {stamp} ] (combat) {500 + i} to Test Target - Laser - Hits"
+            fleet = feeds[c] = LiveFleet()
+            session = fleet.sessions[c.name] = Session(Header(c.name, at), Path())
+            for _ in range(2):
+                session.append(parse_record(line))
+                sent.append((c.state()["me"], c.name, line))
+            c.set_log_pilots({c.name})
+        names = {c.name for c in clients}
+        wait(guest, lambda s: set(s["log_pilots"]) == names)
+        for c in clients:
+            c.send_logs([(pilot, line) for _, pilot, line in sent if pilot == c.name])
+
+        def delivered(_):
+            for c in clients:
+                entries, gaps = c.drain_logs()
+                received[c].extend(entries)
+                if gaps or len(received[c]) > len(sent):
+                    raise RuntimeError("联机原文重复或缺失")
+            return all(len(rows) == len(sent) for rows in received.values())
+
+        state = wait(guest, delivered)
+        if any(sorted(rows) != sorted(sent) for rows in received.values()):
+            raise RuntimeError("收发战斗原文不符")
+        with tempfile.TemporaryDirectory(prefix="fleetscope-room-test-") as tmp:
+            expected = []
+            with RoomRecorder(Path(tmp)) as writer:
+                for _ in range(12 if public else 2):
+                    paths.append(state["members"][0]["route"])
+                    members = state["members"]
+                    ages = {(m["id"], r["pilot"]): m["age"] for m in members for r in m["rows"]}
+                    writer.append(members, ages)
+                    if not expected:
+                        writer.append_logs(received[guest])
+                    expected.append((writer.elapsed_ms, members))
+                    time.sleep(0.5)
+                    state = wait(guest, lambda s: s["ready"] and all(m["rows"] for m in s["members"]))
+            with RoomRecording(writer.path) as recording:
+                review = recording.load_combat()
+                if (
+                    recording.log_gaps
+                    or sorted(review.lines) != sorted((at, pilot, line) for _, pilot, line in sent)
+                    or not review.replay
+                    or set(review.replay.tracks) != names
+                    or any(len(review.replay.at(name, at).events) != 2 for name in names)
+                    or any(c.drain_logs() != ([], 0) for c in clients)
+                ):
+                    raise RuntimeError("战斗原文复盘不符")
+                for ms, roster in reversed(expected):
+                    frame = recording.frame_at(ms)
+                    for source, stored in zip(roster, frame, strict=True):
+                        rows = [dict(row, age=source["age"]) for row in source["rows"]]
+                        if stored["rows"] != rows or stored["name"] != source["name"]:
+                            raise RuntimeError("录制与联机数据不符")
         return dict(
             ok=True,
             connected_seconds=elapsed,
             paths=paths,
             pilots=2,
+            replayed_frames=len(expected),
+            replayed_lines=len(review.lines),
             relay_bytes=state["relay_bytes"],
             direct_bytes=state["direct_bytes"],
         )
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
         return dict(ok=False, error=str(exc))
     finally:
         for client in reversed(clients):

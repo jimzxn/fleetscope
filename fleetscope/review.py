@@ -86,7 +86,7 @@ class Review(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 10, 16, 10)
         root.setSpacing(9)
-        top = row(10)
+        self.actions = top = row(10)
         logo = label()
         logo.setPixmap(pixmap("brand", size=34))
         top.addWidget(logo)
@@ -178,7 +178,8 @@ class Review(QWidget):
             "勾选后大于零的收修、给修与命中一起计算空档。零修计次，不能单独成场或延续战斗。"
         )
         col.addWidget(self.extend)
-        col.addWidget(label("跳门强制分场  ·  按角色独立判断", DIM, 11))
+        self.split_note = label("跳门强制分场  ·  按角色独立判断", DIM, 11)
+        col.addWidget(self.split_note)
         return panel
 
     def _workspace(self):

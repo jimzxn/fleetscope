@@ -133,6 +133,11 @@ def _validate_window(data, at: int, width: int):
         _require(any(at - t < ALERT_AGE for t in times))
 
 
+def validate_pilot(name: str):
+    _require(isinstance(name, str) and 0 < len(name) <= 64 and name == name.strip())
+    _require(name.isprintable() and "<" not in name and ">" not in name)
+
+
 def validate_rows(raw) -> list[dict]:
     """Validate all nested JSON, including data about local characters before sending."""
     _require(isinstance(raw, list) and len(raw) <= MAX_PILOTS)
@@ -144,8 +149,8 @@ def validate_rows(raw) -> list[dict]:
             keys.add("sample")
         _require(row.keys() == keys)
         name = row["pilot"]
-        _require(isinstance(name, str) and 0 < len(name) <= 64 and name == name.strip())
-        _require(name.isprintable() and "<" not in name and ">" not in name and name.casefold() not in seen)
+        validate_pilot(name)
+        _require(name.casefold() not in seen)
         seen.add(name.casefold())
         at = row["at"]
         _require(type(at) is int and 0 <= at <= 2**40)

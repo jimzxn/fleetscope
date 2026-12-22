@@ -19,6 +19,7 @@ eve.db
 # Local FleetScope configuration and raw EVE game logs
 settings.json
 monitor.lock
+*.fsroom
 last-error.txt
 Gamelogs/
 ????????_??????_[0-9]*.txt

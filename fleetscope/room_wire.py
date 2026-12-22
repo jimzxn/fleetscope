@@ -8,14 +8,24 @@ import json
 import math
 import re
 import secrets
+from collections import deque
 from dataclasses import dataclass
 
-from .room_metrics import validate_rows
+from .room_lines import validate_line
+from .room_metrics import MAX_PILOTS, validate_pilot, validate_rows
 
 ALPN = b"fleetscope/room/2"
 MAX_MEMBERS = 12
 MAX_UPLOAD = 32 * 1024
 MAX_DOWNLOAD = (MAX_UPLOAD + 512) * MAX_MEMBERS
+LOG_VERSION = 1
+LOG_LIMIT = 2048
+LOG_BYTES = 2 * 1024 * 1024
+LOG_UP = 64 * 1024
+LOG_DOWN = 256 * 1024
+# Allow room for the extra pilot names and intended recipients only after negotiation.
+RAW_UPLOAD = MAX_UPLOAD + LOG_UP + 8192
+RAW_DOWNLOAD = MAX_DOWNLOAD + LOG_DOWN + 65536
 LAN_RANGES = tuple(
     ipaddress.ip_network(value)
     for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.1/32")
@@ -114,6 +124,13 @@ def route(conn) -> str:
     return "协商中"
 
 
+def check_link(age, route):
+    if type(age) not in (float, int) or not 0 <= age <= 86400 or not math.isfinite(age):
+        raise ValueError
+    if not isinstance(route, str) or not re.fullmatch(r"本机|协商中|离线|(?:直连|中继) [0-9]{1,5} ms", route):
+        raise ValueError
+
+
 def check_members(members, host, me):
     if type(members) is not list or not 1 <= len(members) <= MAX_MEMBERS:
         raise ValueError
@@ -126,16 +143,119 @@ def check_members(members, host, me):
             raise ValueError
         seen.add(uid)
         m["name"] = nickname(m["name"])
-        if type(m["age"]) not in (float, int) or not 0 <= m["age"] <= 86400 or not math.isfinite(m["age"]):
-            raise ValueError
-        if not isinstance(m["route"], str) or not re.fullmatch(
-            r"本机|协商中|离线|(?:直连|中继) [0-9]{1,5} ms", m["route"]
-        ):
-            raise ValueError
+        check_link(m["age"], m["route"])
         m["rows"] = validate_rows(m["rows"])
     if members[0]["id"] != host or me not in seen:
         raise ValueError
     return members
+
+
+def _serial(value):
+    if type(value) is not int or not 0 <= value < 2**53:
+        raise ValueError
+    return value
+
+
+def _log_id(uid):
+    if not isinstance(uid, str) or not re.fullmatch("[0-9a-f]{64}", uid):
+        raise ValueError
+    return uid
+
+
+class LogQueue:
+    """A bounded per-recipient FIFO. Never replay a backlog to a new audience."""
+
+    def __init__(self):
+        self.items = deque()
+        self.size = self.serial = self.gaps = 0
+
+    def append(self, fields, audience=frozenset()):
+        self.serial += 1
+        row = (self.serial, *fields)
+        cost = len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + 1
+        while self.items and (len(self.items) >= LOG_LIMIT or self.size + cost > LOG_BYTES):
+            self.size -= self.items.popleft()[2]
+            self.gaps += 1
+        self.items.append((row, audience, cost))
+        self.size += cost
+
+    def retain(self, pilots):
+        kept = deque()
+        for row, audience, cost in self.items:
+            if row[-2] in pilots:
+                kept.append((row, audience, cost))
+            else:
+                self.gaps += 1
+                self.size -= cost
+        self.items = kept
+
+    def confirm(self, ack):
+        if _serial(ack) > self.serial:
+            raise ValueError
+        while self.items and self.items[0][0][0] <= ack:
+            self.size -= self.items.popleft()[2]
+
+    def packet(self, pilots, ack, limit):
+        audience = self.items[0][1] if self.items else frozenset()
+        batch = []
+        for row, targets, cost in self.items:
+            if cost > limit or targets != audience:
+                break
+            batch.append(list(row))
+            limit -= cost
+        return dict(
+            batch=batch,
+            to=sorted(audience),
+            pilots=sorted(pilots),
+            ack=ack,
+            gaps=self.gaps,
+            more=len(batch) < len(self.items),
+        )
+
+
+class LogCursor:
+    """Suppress retransmits by queue sequence, never by timestamp or text."""
+
+    def __init__(self):
+        self.last = self.gaps = 0
+
+    def receive(self, packet, *, upload):
+        if type(packet) is not dict or type(packet.get("more")) is not bool:
+            raise ValueError
+        pilots, targets, batch = packet["pilots"], packet["to"], packet["batch"]
+        if (
+            type(pilots) is not list
+            or len(pilots) > MAX_PILOTS * (1 if upload else MAX_MEMBERS)
+            or type(targets) is not list
+            or len(targets) > (MAX_MEMBERS if upload else 0)
+            or type(batch) is not list
+            or len(batch) > LOG_LIMIT
+        ):
+            raise ValueError
+        for pilot in pilots:
+            validate_pilot(pilot)
+        audience = {_log_id(uid) for uid in targets}
+        gaps = _serial(packet["gaps"])
+        if gaps < self.gaps or gaps - self.gaps > 2**32:
+            raise ValueError
+        new, previous = [], 0
+        for item in batch:
+            if type(item) is not list or len(item) != (3 if upload else 4):
+                raise ValueError
+            serial = _serial(item[0])
+            if serial <= previous:
+                raise ValueError
+            previous = serial
+            if serial <= self.last:
+                continue
+            if not upload:
+                _log_id(item[1])
+            validate_pilot(item[-2])
+            validate_line(item[-1])
+            new.append(tuple(item[1:]))
+        delta = gaps - self.gaps
+        self.last, self.gaps = max(previous, self.last), gaps
+        return set(pilots), audience, new, delta
 
 
 class Channel:
@@ -161,7 +281,10 @@ class Channel:
                 raise ValueError
             return data
 
-    async def end(self, reason):
-        await self.send({"end": reason})
+    async def end(self, reason, logs=None):
+        if logs is None:
+            await self.send({"end": reason})
+        else:
+            await self.send({"end": reason, "logs": logs}, RAW_DOWNLOAD)
         await self.tx.finish()
         await asyncio.wait_for(self.tx.stopped(), 1)

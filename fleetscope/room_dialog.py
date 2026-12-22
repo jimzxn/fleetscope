@@ -30,8 +30,10 @@ from PySide6.QtWidgets import (
 
 from .monitor import ColumnMenu, FoldBar
 from .profiles import ROOM_FIELDS, WINDOWS
-from .room import SNAPSHOT_TTL, RoomClient
+from .room import SNAPSHOT_TTL, RoomClient, source_rank
+from .room_lines import RoomLineSource
 from .room_metrics import MAX_PILOTS, build_rows, row_view, sample_rows, total_view
+from .room_recording import RoomRecorder
 from .strip import StripEntry
 from .style import (
     AMBER,
@@ -159,7 +161,7 @@ class RoomTable(QTableWidget):
         finally:
             self._setting_columns = False
         if self.members:
-            self.display(self.members, self.period)
+            self.display(self.members, self.period, playback=self.playback)
 
     def _columns_moved(self):
         if not self._setting_columns:
@@ -183,6 +185,8 @@ class RoomTable(QTableWidget):
         self.pinned = set()
         self.collapsed = set()
         self._samples = {}
+        self.row_ages = {}
+        self.playback = False
         self.setRowCount(0)
 
     def _toggle(self, row, col):
@@ -195,29 +199,39 @@ class RoomTable(QTableWidget):
             self.pinned.symmetric_difference_update([(member, pilot)])
         else:
             return
-        self.display(self.members, self.period)
+        self.display(self.members, self.period, playback=self.playback)
 
-    def display(self, members, period):
+    def display(self, members, period, *, playback=False):
+        self.playback = playback
         self.members, self.period = members, period
         self.entries = []
         self.keys = []
         current, rows = [], []
-        tick = monotonic()
-        now = int(time.time())  # Diagnostic text only. Never compare clocks to decide freshness.
+        tick = 0 if playback else monotonic()
+        now = 0 if playback else int(time.time())  # Diagnostic text only.
         samples = {}
+        self.row_ages = {}
         count = 0
         has_real = any(not r.get("sample") for m in members for r in m["rows"])
-        # A Beta 1 host can forward both an older copy and its replacement after 3 s.
-        # Keep only the freshest source in the total during the longer grace period.
+        # Older hosts can forward duplicates. A healthy connection can still
+        # be repeating an old sample. Decide on row freshness *before* deduping.
         sources = {}
         for m in members:
-            if _member_status(m) == "离线":
-                continue
             for r in m["rows"]:
-                pilot = r["pilot"].casefold()
-                candidate = (m["age"], m["id"])
-                if pilot not in sources or candidate < sources[pilot]:
-                    sources[pilot] = candidate
+                pilot = r["pilot"]
+                if playback:
+                    age = r["age"]
+                else:
+                    sample = (m["id"], pilot, r["at"])
+                    changed = samples[sample] = self._samples.get(sample, tick)
+                    age = max(m["age"], tick - changed)
+                self.row_ages[m["id"], pilot] = age
+                if m["route"] == "离线" or age >= SNAPSHOT_TTL or (has_real and r.get("sample")):
+                    continue
+                rank = (source_rank(r, age), age)
+                name = pilot.casefold()
+                if name not in sources or rank < sources[name][0]:
+                    sources[name] = (rank, m["id"])
         for member in members:
             key, name = member["id"], member["name"]
             old = _member_status(member)
@@ -226,12 +240,7 @@ class RoomTable(QTableWidget):
             for row in member["rows"]:
                 count += 1
                 pilot = row["pilot"]
-                # 'at' is a source-local change marker. Its absolute value can be
-                # hours off, or move backwards when that PC synchronizes its clock.
-                sample = (key, pilot, row["at"])
-                changed = self._samples.get(sample, tick)
-                samples[sample] = changed
-                age = max(member["age"], tick - changed)
+                age = self.row_ages[key, pilot]
                 status = "离线" if old == "离线" else _late(age)
                 excluded = status == "离线"
                 if has_real and row.get("sample"):
@@ -244,7 +253,7 @@ class RoomTable(QTableWidget):
                     group_age = max(group_age, age)
                 if key not in self.collapsed:
                     pinned = (key, pilot) in self.pinned
-                    tip = _time_tip(age, now - row["at"])
+                    tip = f"录制时距上次更新 {age:.1f} 秒" if playback else _time_tip(age, now - row["at"])
                     rows.append((pinned, key, name, pilot, row_view(row, period), status, age, tip))
             if key in self.collapsed and member["rows"]:
                 status = old or _late(group_age) or "小计"
@@ -374,9 +383,15 @@ class RoomDialog(QDialog):
         super().__init__(parent)
         self.main = parent
         self.client = None
+        self.recorder = None
+        self.last_path = None
+        self.record_error = ""
         self.state = {}
         self.selected = set()
         self.checks = {}
+        self.log_checks = {}
+        self.source = RoomLineSource()
+        self.log_pilots = set()
         self.routes = {}
         self.roster_key = None
         self.notice_until = 0
@@ -392,7 +407,7 @@ class RoomDialog(QDialog):
         self._lobby()
         self._dashboard()
         self.room.hide()
-        self.resize(600, 360)
+        self.resize(600, 420)
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self.refresh)
@@ -440,12 +455,28 @@ class RoomDialog(QDialog):
         form.addWidget(self.invitation, 2, 1, 1, 2)
         form.addWidget(self.join, 2, 3)
         layout.addLayout(form)
+        self.auto_record = QCheckBox("本次入房后录制共享统计和已授权战斗原文（请先征得队友同意）")
+        layout.addWidget(self.auto_record)
+        files = QHBoxLayout()
+        self.open_file = button(" 房间回放", "folder", "打开本机保存的 .fsroom 房间日志，无需联机")
+        self.open_file.clicked.connect(lambda: self.main.open_recording(parent=self))
+        self.last_file = button(" 回放上次录制", "play", kind="accent")
+        self.last_file.clicked.connect(lambda: self.main.open_recording(self.last_path, parent=self))
+        self.last_file.hide()
+        files.addWidget(self.open_file)
+        files.addWidget(self.last_file)
+        files.addStretch()
+        layout.addLayout(files)
         self.feedback = label("", AMBER)
         self.feedback.setWordWrap(True)
         layout.addWidget(self.feedback)
         layout.addStretch()
         layout.addWidget(line())
-        layout.addWidget(label("仅与信任的队友联机。进入房间后默认只看，可发送模拟数据测试。", WHITE))
+        privacy = label(
+            "入房默认只看。原文按角色单独勾选，含目标和装备。成员可保存，撤回不删除已有录制。", WHITE
+        )
+        privacy.setWordWrap(True)
+        layout.addWidget(privacy)
         note = label(
             "创建或加入公网房间将连接 iroh 公共测试中继并尝试直连。对端可能看到你的 IP，中继可见连接时间、"
             "IP 和流量大小。局域网邀请仅在同一网络使用。关闭此窗口会离房，房主离开即解散。",
@@ -489,9 +520,16 @@ class RoomDialog(QDialog):
         self.sample.toggled.connect(self._sample)
         self.sample.setToolTip("发送虚构角色和战斗数值，同时取消真实角色共享。有真实角色时模拟行不计入合计。")
         top.addWidget(label("我的角色", WHITE, 14, True))
+        self.log_status = label("", AQUA, 12)
+        self.log_status.setToolTip("战斗结束后，请等「待发」和「转发」归零再撤回、停录或离房。")
+        top.addWidget(self.log_status)
         top.addStretch()
         top.addWidget(self.sample)
-        info = label("勾选即向全房间共享角色名、战斗统计、受控和缺电提示、日志状态。", MUTED, 12)
+        info = label(
+            "勾选角色共享统计。另勾「战斗原文」会向全房间发送此后的战斗和缺电行，含对手、舰船、装备及标识。成员可保存。",
+            MUTED,
+            12,
+        )
         info.setWordWrap(True)
         share.layout().addWidget(info)
         users, actions, self.people = _card()
@@ -516,6 +554,15 @@ class RoomDialog(QDialog):
         self.stop.clicked.connect(self.stop_sharing)
         bar.addWidget(self.sharing)
         bar.addWidget(self.stop)
+        self.record = button("录制房间", check=True)
+        self.record.clicked.connect(self._toggle_record)
+        self.record.setStyleSheet(
+            "QPushButton:checked {background:#371f27;color:#ff9691;border-color:#773842;}"
+        )
+        bar.addWidget(self.record)
+        self.log_count = label("", AQUA, 12)
+        self.log_count.hide()
+        bar.addWidget(self.log_count)
         self.notice = label("", AMBER, 12)
         self.notice.setWordWrap(True)
         self.notice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -542,6 +589,10 @@ class RoomDialog(QDialog):
         self.quick_stop = button("停止共享", tip=self.stop.toolTip(), kind="danger")
         self.quick_stop.clicked.connect(self.stop_sharing)
         self.fold.row.addWidget(self.quick_stop)
+        self.quick_record = button("●", tip="正在录制房间，点击停止并保存", kind="danger")
+        self.quick_record.clicked.connect(self.record.click)
+        self.fold.row.addWidget(self.quick_record)
+        self._record_status()
         layout.addWidget(self.fold)
         self.empty = label("尚无共享角色", MUTED, 14)
         self.empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -576,6 +627,7 @@ class RoomDialog(QDialog):
             )
             return
         self.client = client
+        self.record_error = ""
         self.hosting = hosting
         lan = self.lan.isChecked() if hosting else invite.startswith("FS2-L.")
         self.role.setText(("局域网" if lan else "公网") + ("  /  房主" if hosting else "  /  队员"))
@@ -592,6 +644,141 @@ class RoomDialog(QDialog):
         self.sharing_changed.emit("联机中")
         self.timer.start()
         self.refresh()
+
+    def _record_status(self):
+        recording = self.recorder is not None
+        self.record.setChecked(recording)
+        self.quick_record.setVisible(recording)
+        self.log_count.setVisible(recording)
+        if recording:
+            recorder = self.recorder
+            seconds = recorder.elapsed_ms // 1000
+            count = f"原文 {recorder.log_count:,} 行"
+            if recorder.log_full:
+                count += " · 已达上限"
+            elif recorder.log_gaps:
+                count += " · 有缺口"
+            self.log_count.setText(count)
+            self.log_count.setToolTip(
+                "只保存队友主动授权、录制期间收到的战斗和缺电原文。停录前请等队友的待发数归零。"
+            )
+            self.record.setText(f"● 停止录制  {seconds // 60:02d}:{seconds % 60:02d}")
+            self.record.setToolTip(f"点击停止并保存。离房时自动保存。\n{self.recorder.path}")
+        else:
+            self.record.setText("录制房间")
+            self.record.setToolTip("请先征得队友同意。在本机保存共享统计及已授权的战斗原文，用于全队复盘。")
+
+    def _toggle_record(self, checked=False, *, on_join=False):
+        if self.recorder:
+            self._finish_recording()
+        elif self.client and self.state.get("ready"):
+            self.record_error = ""
+            if not on_join:
+                self._drain_logs()  # Never include lines received before the local recording began.
+            try:
+                self.recorder = RoomRecorder(self.main.recording_dir)
+            except OSError:
+                self._record_failed()
+                return
+            self._note("正在本机录制房间，离房后可回放。")
+            self._capture()
+        self._record_status()
+
+    def _capture(self):
+        try:
+            self.recorder.append(self.table.members, self.table.row_ages)
+            self._drain_logs(self.recorder)
+        except (OSError, ValueError):
+            self._record_failed()
+        else:
+            self._record_status()
+
+    def _record_failed(self):
+        self._finish_recording(failed=True)
+        self.main.notify(self.record_error)
+
+    def _finish_recording(self, failed=False, *, incomplete=False):
+        recorder, self.recorder = self.recorder, None
+        if recorder:
+            if not failed:
+                try:
+                    self._drain_logs(recorder, incomplete=incomplete)
+                except (ValueError, OSError):
+                    failed = True
+            try:
+                recorder.close(complete=not failed)
+            except OSError:
+                failed = True
+            if not failed:
+                self.last_path = recorder.path
+                self.last_file.setToolTip(str(self.last_path))
+                self.last_file.show()
+                self._note("已保存房间日志。离房后点「回放上次录制」。")
+        if failed:
+            self.record_error = "录制已停止，请检查保存目录、磁盘空间或录制时长。"
+            self._note(self.record_error)
+        self._record_status()
+
+    def _drain_logs(self, recorder=None, *, incomplete=False):
+        if self.client:
+            entries, gaps = self.client.drain_logs()
+            if recorder:
+                recorder.append_logs(entries, gaps + int(incomplete))
+
+    def _set_logs(self, pilots):
+        requested = self.selected.intersection(pilots)
+        if not self.state.get("log_supported") or not self.state.get("ready"):
+            requested.clear()
+        self.source.select(self.main.fleet.sessions, requested)
+        active = set(self.source.selected)
+        if self.client and active != self.log_pilots:
+            self.client.set_log_pilots(active)
+        self.log_pilots = active
+        if requested - active:
+            self._note("无法开启原文共享。请确认日志仍在写入，重新勾选。")
+        self._sync_log_checks()
+
+    def _sync_log_checks(self):
+        supported = self.state.get("log_supported", False)
+        for name, check in self.log_checks.items():
+            check.blockSignals(True)
+            check.setChecked(name in self.log_pilots)
+            check.blockSignals(False)
+            check.setEnabled(supported and name in self.selected)
+        pending = self.state.get("log_pending", 0)
+        relaying = self.state.get("log_down_pending", 0)
+        if not supported:
+            text = "房主未支持原文" if self.state.get("ready") else ""
+        elif self.log_pilots:
+            text = f"原文共享 {len(self.log_pilots)}"
+        else:
+            text = "原文关闭"
+        if pending:
+            text += f" · 待发 {pending}"
+        if relaying:
+            text += f" · 转发 {relaying}"
+        self.log_status.setText(text)
+        self.quick_stop.setText(
+            "结束模拟" if self.sample.isChecked() else "停止共享含原文" if self.log_pilots else "停止共享"
+        )
+
+    def _select_log(self, name, checked):
+        self._set_logs(self.log_pilots | {name} if checked else self.log_pilots - {name})
+        if checked and name in self.log_pilots:
+            self._note("已共享此后新增的战斗原文。其他成员可录制，撤回不删除已有记录。")
+
+    def collect_logs(self, batch):
+        if not self.log_pilots:
+            batch.shared_lines.clear()
+            return
+        lines, gaps = self.source.collect(batch, self.main.fleet.sessions)
+        if self.source.selected != self.log_pilots:
+            self._set_logs(self.source.selected)
+            self._note("日志已切换或中断，相关角色的原文共享已关闭。")
+        if gaps:
+            self.client.mark_log_gap()
+        if lines and self.log_pilots:
+            self.client.send_logs(lines)
 
     def _on_top(self, checked):
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, checked)
@@ -650,7 +837,9 @@ class RoomDialog(QDialog):
             return
         self.selected.intersection_update(names)
         self.checks.clear()
+        self.log_checks.clear()
         grid = _grid(self.pilots)
+        grid.setColumnStretch(0, 1)
         if not names:
             grid.addWidget(label("尚未发现本机角色。可先发送模拟数据，测试连接。", MUTED, 12))
         for i, name in enumerate(names):
@@ -658,7 +847,15 @@ class RoomDialog(QDialog):
             check.setChecked(name in self.selected)
             check.toggled.connect(partial(self._select, name))
             self.checks[name] = check
-            grid.addWidget(check, i // 2, i % 2)
+            grid.addWidget(check, i, 0)
+            logs = QCheckBox("战斗原文")
+            logs.setAccessibleName(f"共享 {name} 的战斗原文")
+            logs.setToolTip(
+                "先勾选角色。向当前和之后加入的成员共享此后新增的原始战斗行，含目标、装备和标识。"
+            )
+            logs.toggled.connect(partial(self._select_log, name))
+            self.log_checks[name] = logs
+            grid.addWidget(logs, i, 1)
 
     def _select(self, name, checked):
         if checked:
@@ -673,6 +870,7 @@ class RoomDialog(QDialog):
 
     def _clear_checks(self):
         self.selected.clear()
+        self._set_logs(set())
         for check in self.checks.values():
             check.blockSignals(True)
             check.setChecked(False)
@@ -694,12 +892,16 @@ class RoomDialog(QDialog):
             return
         ready = self.state["ready"] and self.main.replay is None and not self.main.reviewing
         sample = self.sample.isChecked()
+        if self.log_pilots and (
+            not ready or not self.state.get("log_supported") or not self.log_pilots <= self.selected
+        ):
+            self._set_logs(self.log_pilots if ready else set())
+        self._sync_log_checks()
         self.pilots.setEnabled(ready and not sample)
         self.sample.setEnabled(ready)
         self.sample.setText("结束模拟" if sample else "发送模拟数据")
         self.stop.setEnabled(bool(sample or self.selected))
         self.quick_stop.setVisible(self.stop.isEnabled())
-        self.quick_stop.setText("结束模拟" if sample else "停止共享")
         now = int(time.time())
         rows = []
         if ready:
@@ -715,7 +917,7 @@ class RoomDialog(QDialog):
         if sample and rows:
             text, tag = "模拟数据 · 测试中", "测试中"
         elif rows:
-            text, tag = f"已选 {len(rows)} 个角色", "共享中"
+            text, tag = f"已选 {len(rows)} 个角色" + (" · 含原文" if self.log_pilots else ""), "共享中"
         else:
             text, tag = ("只看" if ready else "未共享"), "联机中"
         if self.sharing.text() != text:
@@ -758,8 +960,13 @@ class RoomDialog(QDialog):
             if late and route != "离线":
                 path += f" · {late} {int(member['age'])}s"
             info = self.routes[member["id"]]
-            info.setText(f"{path}    ·   {len(member['rows'])} 角色")
+            logs = [r["pilot"] for r in member["rows"] if r["pilot"] in self.state.get("log_pilots", ())]
+            info.setText(
+                f"{path}    ·   {len(member['rows'])} 角色" + (f" · 原文 {len(logs)}" if logs else "")
+            )
             info.setToolTip(f"距上次收到更新 {member['age']:.1f} 秒。直连和中继显示的是往返耗时。")
+            if logs:
+                info.setToolTip(info.toolTip() + "\n正在共享战斗原文  " + "、".join(logs))
             info.setStyleSheet(f"color:{AMBER if late or '中继' in path else MUTED};")
         self.count.setText(f"{len(members)} 人" + (f" · {len(pending)} 待审" if pending else " · 成员"))
 
@@ -803,7 +1010,7 @@ class RoomDialog(QDialog):
         if not state["active"]:
             message = state["status"]
             self.shutdown()
-            self.feedback.setText(message)
+            self.feedback.setText("  ".join(filter(None, (message, self.record_error))))
             return
         self.status.setText(state["status"])
         self.status.setToolTip(state["status"])
@@ -818,6 +1025,8 @@ class RoomDialog(QDialog):
         if time.monotonic() >= self.notice_until:
             if (self.compact.isChecked() or self.fold.folded) and state["pending"]:
                 self.notice.setText(f"{len(state['pending'])} 人等待批准，请展开房间。")
+            elif self.record_error:
+                self.notice.setText(self.record_error)
             elif state["conflict"]:
                 self.notice.setText(state["conflict"])
             elif self.hosting and not state["invite"] and not state["locked"] and state["ready"]:
@@ -825,17 +1034,38 @@ class RoomDialog(QDialog):
             else:
                 self.notice.clear()
         self._display()
+        self.record.setEnabled(state["ready"] or self.recorder is not None)
+        if self.recorder:
+            self._capture()
+        elif state["ready"] and self.auto_record.isChecked():
+            self.auto_record.setChecked(False)
+            self._toggle_record(on_join=True)
+        else:
+            self._drain_logs()
 
     def shutdown(self):
+        self.auto_record.setChecked(False)
         if self.client is None:
             return
         self.timer.stop()
-        self.fold.unfold()
-        client, self.client = self.client, None
+        client = self.client
+        # Stop collecting new lines first. Let the transport finish already
+        # authorised batches before draining the last entries into the file.
+        self.source.select(self.main.fleet.sessions, set())
         client.stop()
+        incomplete = False
+        if self.recorder and self.state.get("log_supported"):
+            # Even the first shared line can arrive before the next roster refresh.
+            incomplete = not client.wait_stopped(timeout=1.0)
+        self.log_pilots.clear()
+        self._finish_recording(incomplete=incomplete)
+        self.feedback.setText(self.record_error)
+        self.fold.unfold()
+        self.client = None
         self.state = {}
         self.table.reset_room()
         self.checks.clear()
+        self.log_checks.clear()
         self.routes.clear()
         self.selected.clear()
         self.roster_key = None
@@ -849,7 +1079,7 @@ class RoomDialog(QDialog):
         _grid(self.pilots)
         self.room.hide()
         self.lobby.show()
-        self.resize(600, 360)
+        self.resize(600, 420)
         self.sharing_changed.emit("")
 
     def done(self, result):

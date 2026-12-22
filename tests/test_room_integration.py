@@ -1,7 +1,9 @@
 """Exercise real iroh endpoints on loopback, without public discovery or relays."""
 
 import asyncio
+import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -165,6 +167,103 @@ def test_cancelled_application_disappears_before_approval(local):
     host.command("approve", request_id)
     local.renew()  # Wait for the host to process the stale click.
     assert counts(host.state()) == {"房主": 0}
+
+
+def test_dissolve_while_waiting_for_approval_does_not_retry(local):
+    host = local.host
+    guest, _ = local.request("待审批", host.state()["invite"])
+    guest.local = False  # Retry like a real client, still on loopback.
+    host.stop()
+    local.closed(guest, "close")
+
+
+def test_dissolve_before_slow_guest_can_poll_again(local, monkeypatch):
+    send = room.Channel.send
+    stalled, resume = threading.Event(), threading.Event()
+
+    async def slow_send(self, packet, *args):
+        if "rows" in packet and packet["seq"] == 2:
+            stalled.set()
+            while not resume.is_set():
+                await asyncio.sleep(0.02)
+        await send(self, packet, *args)
+
+    monkeypatch.setattr(room.Channel, "send", slow_send)
+    host = local.host
+    guest, request_id = local.request("延迟队员", host.state()["invite"])
+    local.approve(guest, request_id)
+    guest.local = False
+    try:
+        assert stalled.wait(3)
+        host.stop()
+        local.wait(host, lambda s: not s["active"])
+    finally:
+        resume.set()
+    local.closed(guest, "close")
+    assert host.drain_logs()[1] > 0  # The final upload could not be confirmed.
+
+
+def test_stop_interrupts_an_unfinished_endpoint_bind(monkeypatch):
+    import iroh
+
+    started, cancelled = threading.Event(), threading.Event()
+
+    async def slow_bind(options):
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(iroh.Endpoint, "bind", slow_bind)
+    client = RoomClient("房主", local=True)
+    client.start()
+    try:
+        assert started.wait(2)
+    finally:
+        client.stop()
+        client._thread.join(2)
+    assert cancelled.is_set() and not client._thread.is_alive()
+    assert not client.state()["active"] and client.state()["status"] == "已离开房间"
+
+
+def test_duplicate_switches_on_bad_or_frozen_sample_even_with_fresh_heartbeats(monkeypatch):
+    clock = 100.0
+    monkeypatch.setattr(room, "monotonic", lambda: clock)
+    client = RoomClient("房主", local=True)
+    host = room._Host(client, Mock(**{"id.return_value": "a" * 64}))
+    guest = host.members["b" * 64] = room._Peer("队员", updated=clock)
+    (original,) = sample_rows("pilot", 5000)
+    client.publish([dict(original, reason="日志静默", windows={})])
+    assert host._board()[0]["rows"][0]["reason"] == "日志静默"
+    guest.rows = sample_rows("pilot", 8600)
+    assert [m["rows"] for m in host._board()] == [[], guest.rows]
+
+    # Returning to normal doesn't displace an equally healthy replacement.
+    client.publish([original])
+    assert [m["rows"] for m in host._board()] == [[], guest.rows]
+    clock += 3
+    client.publish(sample_rows("pilot", 5003))
+    guest.updated = clock
+    extra = sample_rows("other", 8603)
+    guest.rows.extend(extra)
+    board = host._board()
+    assert board[0]["rows"] == sample_rows("pilot", 5003)
+    assert board[1]["rows"] == extra
+
+    # Removing the winner restores the one remaining source at its real age.
+    clock += 8
+    client.publish([])
+    guest.updated = clock
+    guest.rows = guest.rows[:1]
+    board = host._board()
+    assert board[1]["rows"] == guest.rows and board[1]["age"] == 11
+    assert not host.conflicts
+    guest.rows = sample_rows("pilot", 4999)  # Wall clock moved backwards.
+    assert host._board()[1]["age"] == 0
+    guest.rows.clear()
+    host._board()
+    assert not host.samples and not host.owners
 
 
 def test_joining_earlier_does_not_displace_an_existing_publisher(local):
