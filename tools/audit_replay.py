@@ -23,6 +23,8 @@ from fleetscope.reader import default_logs, open_log
 from fleetscope.replay import Replay, read_session
 from fleetscope.trends import IN_NEUT, NEUT, Series
 
+_CHINESE_JUMP = re.compile(r"\] \(None\) 从[^\r\n]+跳到[^\r\n]+".encode())
+
 
 def reference(events):
     sums = Counter()
@@ -236,6 +238,7 @@ def audit(folder: Path, through: str):
             raw = src.read()
         stats["raw_combat"] += raw.count(b"] (combat) ")
         stats["raw_confirmed_jump"] += raw.count(b"] (None) Jumping from ")
+        stats["raw_confirmed_jump"] += sum(1 for _ in _CHINESE_JUMP.finditer(raw))
         try:
             session = read_session(p)
         except ValueError:

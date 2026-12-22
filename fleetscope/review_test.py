@@ -293,6 +293,24 @@ def run(app, destination: Path | None, *, offline_entry=False) -> int:
             assert w.watcher is None and not w.workers
             data["listener_started"] = False
             data["snapshot_segments"] = len(v.fights)
+            data["stage"] = "chinese-log"
+            chinese = logs / "简体中文.txt"
+            chinese.write_text(
+                "游戏记录\n收听者: 测试甲\n进程开始: 2026.01.01 00:00:00\n"
+                '[ 2026.01.01 00:00:01 ] (None) 从<localized hint="A">起点*跳到<localized hint="B">终点*\n'
+                '[ 2026.01.01 00:00:02 ] (combat) 95 来自 Test[ABC](<localized hint="Rifter">裂谷级*)'
+                ' - <localized hint="Acolyte II">侍僧 II*</localized> - 擦过\n'
+                '[ 2026.01.01 00:00:03 ] (combat) 128 对 Test - <localized hint="磁轨炮">Railgun II* - 命中\n'
+                "[ 2026.01.01 00:00:04 ] (combat) 60远程装甲维修量由乙 - 远程装甲维修器 II\n",
+                encoding="utf-8",
+            )
+            w.load_history([chinese], review=True)
+            assert w.job.wait(5000)
+            app.processEvents()
+            assert not w.busy and len(v.fights) == 1 and v.series.fight.system == "终点"
+            assert [s.total for s in v.view.stats[:3]] == [128, 95, 60]
+            assert [e.module for e in v.series.events] == ["侍僧 II", "Railgun II", "远程装甲维修器 II"]
+            data["chinese_events"] = len(v.series.events)
             data["stage"] = "room-replay"
             from .events import timestamp
             from .room_metrics import sample_rows

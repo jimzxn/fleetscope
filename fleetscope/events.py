@@ -1,4 +1,4 @@
-"""English EVE Gamelogs. A complete record is always interpreted from its Listener's perspective."""
+"""English and Simplified Chinese EVE Gamelogs, from the logging pilot's perspective."""
 
 from __future__ import annotations
 
@@ -8,39 +8,81 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from html import unescape
 
+from .zh_weapons import weapon_key
+
 TIME_FMT = "%Y.%m.%d %H:%M:%S"
 STAMP = r"(\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d)"
 LOG_LINE = re.compile(r"^\[\s*" + STAMP + r"\s*\]\s*\(([^)]+)\)\s*(.*)$")
-SESSION = re.compile("Session Started: +" + STAMP)
-LISTENER = re.compile(r"^[ \t]*Listener:[ \t]*([^\r\n]+)", re.M)
-TAGS = re.compile(r"</?(?:b|i|u|font|color|url|br|fontsize)(?:\s[^>]*|=[^>]*)?>", re.I)
+SESSION = re.compile(r"^[ \t]*(?:Session Started|进程开始)[ \t]*[:：][ \t]*" + STAMP, re.M)
+LISTENER = re.compile(r"^[ \t]*(?:Listener|收听者)[ \t]*[:：][ \t]*([^\r\n]+)", re.M)
+TAGS = re.compile(r"</?(?:b|i|u|font|color|url|br|fontsize|localized)(?:\s[^>]*|=[^>]*)?>", re.I)
+# The client often omits </localized>, even in the middle of a sentence.
+LOCALIZED = re.compile(r"<localized(?:\s[^>]*)?>([^<*]*)\*", re.I)
 RICH_HULL = re.compile(r"<u>(.*?)</u>", re.I)
 RICH_PILOT = re.compile(r"<b>([^<>]+)</b>\s*-\s*</color>", re.I)
+# Compact combat labels put an italic pilot immediately before a bold hull.
+# There is no text separator, and either field may itself be a localized item.
+_NAME = r"((?:<localized(?:\s[^>]*)?>)?[^<>]+(?:</localized>)?)"
+COMPACT_PEER = re.compile(
+    r"<i>" + _NAME + r"</i>(?:</(?:b|color|font)>)+\s*<font [^>]+>(?:<color=[^>]+>)?<b>" + _NAME + r"</b>",
+    re.I,
+)
 COLOR = re.compile(r"^<color=0x([0-9a-f]+)>", re.I)
 SPACES = re.compile(r"\s+")
 NUMBER = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 REPAIR = re.compile(
     r"^" + NUMBER + r" remote (armor repaired|shield boosted|capacitor transmitted) (to|by) (.*)$"
 )
-NEUT = re.compile(r"^" + NUMBER + r" GJ energy neutralized (.+)$")
+REPAIR_ZH = re.compile(r"^" + NUMBER + r" ?(远程装甲维修量|远程护盾回充增量|远程电容传输量?) ?(至|由) ?(.+)$")
+REPAIR_KINDS = {
+    "armor repaired": "armor",
+    "远程装甲维修量": "armor",
+    "shield boosted": "shield",
+    "远程护盾回充增量": "shield",
+    "capacitor transmitted": "transfer",
+    "远程电容传输": "transfer",
+    "远程电容传输量": "transfer",
+}
+NEUT = re.compile(r"^" + NUMBER + r" ?GJ(?: energy neutralized | ?能量中和 ?)(.+)$")
 DRAIN = re.compile(r"^([+-]?)" + NUMBER + r" GJ energy drained (to|from) (.+)$")
+DRAIN_ZH = re.compile(r"^([+-]?)" + NUMBER + r" ?GJ ?(被吸取到|被从) ?(.+)$")
+SIPHON_ZH = re.compile(r" ?吸取(?= - |$)")
 WARP = re.compile(r"^Warp (scramble|disruption) attempt from (.+?) to (.+)$")
+WARP_ZH = re.compile(r"^(.+?) ?试图跃迁(扰频|扰断) ?(.+)$")
 HIT = re.compile(r"^" + NUMBER + r" (to|from) (.+) - (Hits|Penetrates|Smashes|Grazes|Glances Off|Wrecks)$")
+QUALITY_ZH = {
+    "轻轻擦过": "Grazes",
+    "擦过": "Glances Off",
+    "命中": "Hits",
+    "穿透": "Penetrates",
+    "强力一击": "Smashes",
+    "致命一击": "Wrecks",
+}
+HIT_ZH = re.compile(r"^" + NUMBER + r" ?(对|来自) ?(.+) - (" + "|".join(QUALITY_ZH) + r")$")
 MISS_OUT = re.compile(r"^Your (?:group of )?(.+?) misses (.+) completely(?: - (.+))?$")
 MISS_IN = re.compile(r"^(.+) misses you completely(?: - (.+))?$")
+MISS_OUT_ZH = re.compile(r"^你的(?:一组)?(.+?)完全没有打中(.+?)(?: - (.+))?$")
+MISS_IN_ZH = re.compile(r"^(.+)完全没有打中你(?: - (.+))?$")
+MISS_OWNED_ZH = re.compile(r"^(.+)完全没有击中你(?: - (.+))?$")
 CAP_LOW = re.compile(
     r"^(.+) requires " + NUMBER + r" units? of charge\. The capacitor has only " + NUMBER + r" units?\.?$"
+)
+CAP_LOW_ZH = re.compile(
+    r"^(.+?) ?需要 ?" + NUMBER + r" ?单位电荷(?:。|，而)电容器只有 ?" + NUMBER + r" ?单位。?$"
 )
 TARGET = re.compile(r"^(.+?)\s*\[[^]]+\]\(([^()]+)\)$")
 DRONES = re.compile(
     r"\b(?:Warrior|Valkyrie|Berserker|Acolyte|Infiltrator|Praetor|Hobgoblin|Hammerhead|Ogre|Hornet|"
-    r"Vespa|Wasp|Garde|Curator|Warden|Bouncer|Gecko|Salvage Drone|"
-    r"(?:Tick|Inshore|Huntsman|Skimmer|Arabellata) \w+-\d+)\b",
+    r"Vespa|Wasp|Garde|Curator|Warden|Bouncer|Gecko|Salvage Drone|Aralez|JVN-UC49|"
+    r"(?:Tick|Inshore|Huntsman|Skimmer|Arabellata|Atlas|Darter|Humboldt|Immaculate|Luna|Meganeura|"
+    r"Mosquito|Nertic|Orbweaver|Stellate|Stigmella|Tabanida|Torafugu) \w+-\d+)\b",
     re.I,
 )
 TURRETS = re.compile(
     r"laser|artillery|autocannon|railgun|blaster|repeating cannon|disintegrator|howitzer|"
-    r"accelerator cannon|gauss gun|energy beam",
+    r"accelerator cannon|gauss gun|energy beam|gatling rail|coil gun|particle accelerator|"
+    r"phase cannon|particle cannon|particle stream|gallium (?:machine gun|cannon)|"
+    r"prototype (?:automatic|siege) cannon",
     re.I,
 )
 MISSILES = re.compile(r"missile|torpedo|rocket", re.I)
@@ -92,6 +134,12 @@ def utc(at: int, fmt: str = "%H:%M:%S") -> str:
 
 
 def plain(raw: str) -> str:
+    lower = raw.lower()
+    if "<i>" in lower:
+        raw = COMPACT_PEER.sub(r"\1 · \2", raw)
+    if "<localized" in lower:
+        # Keep the visible name, not the tooltip. A star outside a localization span is literal.
+        raw = LOCALIZED.sub(r"\1", raw)
     return SPACES.sub(" ", unescape(TAGS.sub("", raw))).strip()
 
 
@@ -101,6 +149,7 @@ def num(raw: str) -> float:
 
 @lru_cache(maxsize=1024)
 def weapon_class(module: str) -> str:
+    module = weapon_key(module)
     if DRONES.search(module):
         return "无人机"
     if TURRETS.search(module):
@@ -168,6 +217,8 @@ class Transit:
 
 JUMP = re.compile(r"Jumping from (.+?) to (.+?)\.?")
 DEPARTURE = re.compile(r"Undocking from .+ to (.+?) solar system\.?")
+JUMP_ZH = re.compile(r"从 ?(.+?) ?跳到 ?(.+?)[。.]?")
+DEPARTURE_ZH = re.compile(r"正在从 ?.+ 离站进入 (.+?) 恒星系[。.]?")
 
 
 def parse_header(data: bytes) -> Header | None:
@@ -205,7 +256,10 @@ def identify(who: str) -> tuple[str, str]:
 
 def rich_peers(raw: str) -> list[tuple[str, str]]:
     """Keep player names distinct from ship, alliance and corporation fields."""
-    if "<u>" not in raw.lower():
+    lower = raw.lower()
+    if "<i>" in lower and (pairs := COMPACT_PEER.findall(raw)):
+        return [(plain(name), plain(hull)) for name, hull in pairs]
+    if "<u>" not in lower:
         return []
     hulls = RICH_HULL.findall(raw)
     names = RICH_PILOT.findall(raw)
@@ -216,62 +270,109 @@ def rich_peers(raw: str) -> list[tuple[str, str]]:
     )
 
 
+def _peer(who: str, raw: str) -> tuple[str, str]:
+    peers = rich_peers(raw)
+    return peers[0] if len(peers) == 1 else identify(who)
+
+
 def peer_event(t: int, kind: str, amount: float, part: str, raw: str) -> Event:
     who, module = split_module(part)
-    peers = rich_peers(raw)
-    peer, hull = peers[0] if len(peers) == 1 else identify(who)
+    peer, hull = _peer(who, raw)
     return Event(t, kind, amount, peer, module, hull)
+
+
+def _warp(t: int, raw: str, action: str, src: str, dst: str, pronoun: str) -> Event:
+    peers = rich_peers(raw)
+    # A pilot name can contain "you" or "你". Only the complete client pronoun denotes self.
+    dst = dst.removesuffix("!").removesuffix("！").removesuffix(" -")
+    if dst == pronoun and len(peers) < 2:
+        who, hull = peers[0] if peers else identify(src.removesuffix(" -"))
+        return Event(t, action + "_in", peer=who, hull=hull)
+    if src == pronoun and len(peers) < 2:
+        who, hull = peers[0] if peers else identify(dst)
+        return Event(t, action + "_out", peer=who, hull=hull)
+    who, hull = peers[0] if len(peers) == 2 else identify(src.removesuffix(" -"))
+    other = peers[1][0] if len(peers) == 2 else dst
+    return Event(t, action + "_seen", peer=who, hull=hull, target=other)
+
+
+def _chinese_ewar(t: int, raw: str, s: str) -> Event | None:
+    # In these messages the module is embedded in the sentence, not a " - " suffix.
+    for suffix, kind in (("正在干扰你", "ecm_in"), ("令你的目标锁定丢失", "lock_in")):
+        if s.endswith(suffix):
+            source, _, module = s.removesuffix(suffix).rpartition("的")
+            if source and module:
+                peer, hull = _peer(source, raw)
+                return Event(t, kind, peer=peer, module=module, hull=hull)
+    if s.startswith("你的 目标锁定丢失 于 "):
+        return peer_event(t, "lock_in", 0, s.removeprefix("你的 目标锁定丢失 于 "), raw)
+    for suffix, kind in (("干扰", "ecm_out"), ("目标锁定丢失", "lock_out")):
+        if s.endswith(suffix):
+            module, _, target = s.removesuffix(suffix).partition("对")
+            if module and target:
+                peer, hull = _peer(target.removesuffix(" -"), raw)
+                return Event(t, kind, peer=peer, module=module, hull=hull)
+    return None
 
 
 def parse_combat(t: int, raw: str) -> Event | None:
     raw = raw.strip()
     s = plain(raw)
-    if m := HIT.fullmatch(s):
+    if m := HIT.fullmatch(s) or HIT_ZH.fullmatch(s):
         peer, module = split_module(m[3])
-        who, hull = identify(peer)
-        return Event(t, "hit_out" if m[2] == "to" else "hit_in", num(m[1]), who, module, hull, m[4])
-    if m := REPAIR.fullmatch(s):
-        kind = {"armor repaired": "armor", "shield boosted": "shield", "capacitor transmitted": "transfer"}[
-            m[2]
-        ]
-        kind += "_out" if m[3] == "to" else "_in"
+        who, hull = _peer(peer, raw)
+        kind = "hit_out" if m[2] in ("to", "对") else "hit_in"
+        return Event(t, kind, num(m[1]), who, module, hull, QUALITY_ZH.get(m[4], m[4]))
+    if m := REPAIR.fullmatch(s) or REPAIR_ZH.fullmatch(s):
+        kind = REPAIR_KINDS[m[2]] + ("_out" if m[3] in ("to", "至") else "_in")
         return peer_event(t, kind, num(m[1]), m[4], raw)
     if m := NEUT.fullmatch(s):
         c = COLOR.match(raw)
         direction = {"ffe57f7f": "in", "ff7fffff": "out"}.get(c[1].lower() if c else "", "other")
         return peer_event(t, "neut_" + direction, num(m[1]), m[2], raw)
-    if m := DRAIN.fullmatch(s):
+    if m := DRAIN.fullmatch(s) or DRAIN_ZH.fullmatch(s):
         sign, value, direction, part = m.groups()
-        side = "in" if direction == "to" else "out"
+        if direction == "被从":
+            part, found = SIPHON_ZH.subn("", part, count=1)
+            if not found:
+                return None
+        side = "in" if direction in ("to", "被吸取到") else "out"
         if (side == "in" and sign == "+") or (side == "out" and sign == "-"):
             side = "other"
         return peer_event(t, "drain_" + side, num(value), part, raw)
     if m := WARP.fullmatch(s):
         action = "scram" if m[1] == "scramble" else "point"
-        src, dst = m[2], m[3]
-        peers = rich_peers(raw)
-        # Only literal subject/object pronouns mean "me". Never search for the Listener's name.
-        if dst in ("you!", "you") and len(peers) < 2:
-            who, hull = peers[0] if peers else identify(src.removesuffix(" -"))
-            return Event(t, action + "_in", peer=who, hull=hull)
-        if src == "you" and len(peers) < 2:
-            who, hull = peers[0] if peers else identify(dst.removesuffix(" -").removesuffix("!"))
-            return Event(t, action + "_out", peer=who, hull=hull)
-        who, hull = peers[0] if len(peers) == 2 else identify(src.removesuffix(" -"))
-        other = peers[1][0] if len(peers) == 2 else dst.removesuffix(" -").removesuffix("!")
-        return Event(t, action + "_seen", peer=who, hull=hull, target=other)
+        return _warp(t, raw, action, m[2], m[3], "you")
+    if "试图跃迁" in s and (m := WARP_ZH.fullmatch(s)):
+        action = "scram" if m[2] == "扰频" else "point"
+        return _warp(t, raw, action, m[1].removeprefix("来自 "), m[3], "你")
     for key, prefix in (("ecm_in", "You're jammed by "), ("lock_in", "Your target locks broken by ")):
         if s.startswith(prefix):
             return peer_event(t, key, 0, s[len(prefix) :], raw)
     if " jammed - " in s:
         who, module = s.rsplit(" jammed - ", 1)
         return peer_event(t, "ecm_out", 0, who + " - " + module, raw)
-    if m := MISS_IN.fullmatch(s):
-        who, hull = identify(m[1])
+    if m := MISS_IN.fullmatch(s) or MISS_IN_ZH.fullmatch(s.removesuffix("。")):
+        who, hull = _peer(m[1], raw)
         return Event(t, "miss_in", 0, who, m[2] or "", hull, "Miss")
-    if m := MISS_OUT.fullmatch(s):
-        who, hull = identify(m[2])
+    if m := MISS_OUT.fullmatch(s) or MISS_OUT_ZH.fullmatch(s.removesuffix("。")):
+        who, hull = _peer(m[2], raw)
         return Event(t, "miss_out", 0, who, m[3] or m[1], hull, "Miss")
+    if m := MISS_OWNED_ZH.fullmatch(s.removesuffix("。")):
+        owner, _, module = m[1].rpartition("的")
+        if owner and module:
+            who, hull = _peer(owner, raw)
+            return Event(t, "miss_in", 0, who, m[2] or module, hull, "Miss")
+    if "干扰" in s or "目标锁定丢失" in s:
+        return _chinese_ewar(t, raw, s)
+    return None
+
+
+def parse_transit(t: int, body: str) -> Transit | None:
+    if jump := JUMP.fullmatch(body) or JUMP_ZH.fullmatch(body):
+        return Transit(t, jump[1], jump[2])
+    if undock := DEPARTURE.fullmatch(body) or DEPARTURE_ZH.fullmatch(body):
+        return Transit(t, "", undock[1])
     return None
 
 
@@ -288,12 +389,8 @@ def parse_record(line: bytes | str) -> Record | None:
     except ValueError:
         return None
     k, raw = m[2], m[3]
-    if k == "None" and "\ufffd" not in raw and ("Jumping from " in raw or "Undocking from " in raw):
-        body = plain(raw)
-        if jump := JUMP.fullmatch(body):
-            return Record(t, k, transit=Transit(t, jump[1], jump[2]))
-        if undock := DEPARTURE.fullmatch(body):
-            return Record(t, k, transit=Transit(t, "", undock[1]))
+    if k == "None" and "\ufffd" not in raw:
+        return Record(t, k, transit=parse_transit(t, plain(raw)))
     if k == "combat":
         if "\ufffd" in raw:
             return Record(t, k, issue="编码异常")
@@ -302,10 +399,14 @@ def parse_record(line: bytes | str) -> Record | None:
             category = "未识别战斗行"
             for token, name in (
                 ("remote", "遥修或传电"),
+                ("远程", "遥修或传电"),
                 (" GJ", "电容战"),
                 ("attempt", "反跳"),
+                ("试图跃迁", "反跳"),
                 ("miss", "未命中"),
+                ("完全没有", "未命中"),
                 ("jam", "干扰"),
+                ("干扰", "干扰"),
             ):
                 if token in raw:
                     category = "未识别" + name
@@ -315,7 +416,8 @@ def parse_record(line: bytes | str) -> Record | None:
         if ev.peer == "未知对象":
             issue = "对象缺失"
         return Record(t, k, ev, issue)
-    if k == "notify" and "capacitor" in raw:
-        if cap := CAP_LOW.fullmatch(plain(raw)):
+    if k == "notify" and ("capacitor" in raw or "电容器" in raw):
+        body = plain(raw)
+        if cap := CAP_LOW.fullmatch(body) or CAP_LOW_ZH.fullmatch(body):
             return Record(t, k, Event(t, "cap_low", num(cap[3]), module=cap[1], required=num(cap[2])))
     return Record(t, k)

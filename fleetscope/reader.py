@@ -58,7 +58,7 @@ def open_log(path: Path):
     return os.fdopen(fd, "rb")
 
 
-def default_logs() -> Path:
+def standard_logs() -> tuple[Path, Path]:
     documents = Path.home() / "Documents"
     if os.name == "nt":
         # Documents can be redirected to OneDrive or another disk.
@@ -67,7 +67,12 @@ def default_logs() -> Path:
         buf = ctypes.create_unicode_buffer(32768)
         if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:
             documents = Path(buf.value)
-    candidates = [p / "EVE" / "logs" / "Gamelogs" for p in (documents, Path.home() / "Documents")]
+    folder = Path("EVE", "logs", "Gamelogs")
+    return documents / folder, Path.home() / "Documents" / folder
+
+
+def default_logs() -> Path:
+    candidates = standard_logs()
     return next((p for p in candidates if p.is_dir()), candidates[0])
 
 
@@ -296,6 +301,17 @@ class LiveReader:
         self.outage = False
         self.error = ""
 
+    def file_stats(self, batch: Batch):
+        """The diagnostic reader can limit the sample without changing the live polling rules."""
+        with os.scandir(self.directory) as entries:
+            for entry in entries:
+                if not entry.name.lower().endswith(".txt") or not entry.is_file(follow_symlinks=False):
+                    continue
+                try:
+                    yield entry.name, entry.stat(follow_symlinks=False)
+                except OSError:
+                    batch.failures += 1
+
     def poll(self, now: float | None = None, *, force_scan: bool = False) -> Batch:
         start = time.perf_counter()
         now = time.time() if now is None else now
@@ -305,32 +321,21 @@ class LiveReader:
             self.next_scan = start + 0.4
             try:
                 current = {}
-                with os.scandir(self.directory) as entries:
-                    for entry in entries:
-                        if not entry.name.lower().endswith(".txt") or not entry.is_file(
-                            follow_symlinks=False
-                        ):
+                for p, st in self.file_stats(batch):
+                    current[p] = (st.st_size, st.st_mtime_ns)
+                    if not self.started:
+                        if st.st_mtime < now - RECENT_SECONDS:
+                            # Windows can cache directory metadata while EVE keeps an open
+                            # handle. Probe the newest long-running file of each client.
+                            if st.st_mtime >= now - 2 * 86400 and (match := GAME_FILE.fullmatch(p)):
+                                self.dormant[match[1]] = max(p, self.dormant.get(match[1], ""))
                             continue
-                        try:
-                            st = entry.stat(follow_symlinks=False)
-                        except OSError:
-                            batch.failures += 1
-                            continue
-                        p = entry.name
-                        current[p] = (st.st_size, st.st_mtime_ns)
-                        if not self.started:
-                            if st.st_mtime < now - RECENT_SECONDS:
-                                # Windows can cache directory metadata while EVE keeps an open
-                                # handle. Probe the newest long-running file of each client.
-                                if st.st_mtime >= now - 2 * 86400 and (match := GAME_FILE.fullmatch(p)):
-                                    self.dormant[match[1]] = max(p, self.dormant.get(match[1], ""))
-                                continue
-                        elif self.index.get(p) == current[p]:
-                            continue
-                        if p not in self.active:
-                            cursor = Cursor(Path(entry.path))
-                            cursor.initial = not self.started or self.outage
-                            self.active[p] = cursor
+                    elif self.index.get(p) == current[p]:
+                        continue
+                    if p not in self.active:
+                        cursor = Cursor(self.directory / p)
+                        cursor.initial = not self.started or self.outage
+                        self.active[p] = cursor
                 for pilot_id, name in list(self.dormant.items()):
                     if name not in current or name in self.active:
                         del self.dormant[pilot_id]

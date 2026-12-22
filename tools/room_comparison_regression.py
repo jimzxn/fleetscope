@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import time
+from dataclasses import replace
 from itertools import combinations, pairwise
 from math import isclose
 from pathlib import Path
@@ -28,6 +29,21 @@ START = timestamp("2026.12.22 12:00:00")
 SECONDS = 180
 PILOTS = ("北辰", "青柠汽水", "南风", "纸鸢")
 WEAPONS = ("Heavy Pulse Laser II", "Scourge Heavy Missile", "Neutron Blaster Cannon II", "Warrior II")
+ITEMS_ZH = {
+    "Drake": "幼龙级",
+    "Oracle": "预言级",
+    "Nestor": "涅斯托级",
+    "Bhaalgorn": "巴戈龙级",
+    "Heavy Pulse Laser II": "重型脉冲激光器 II",
+    "Scourge Heavy Missile": "鞭挞重型导弹",
+    "Neutron Blaster Cannon II": "中子疾速加农炮 II",
+    "Warrior II": "武士 II",
+    "Hammerhead II": "战锤 II",
+    "Large Remote Armor Repairer II": "大型远程装甲维修器 II",
+    "Heavy Energy Neutralizer II": "重型能量中和器 II",
+    "Large Remote Capacitor Transmitter II": "大型远程电容传输装置 II",
+    "Heavy Energy Nosferatu II": "重型掠能器 II",
+}
 ROUTES = ("本机", "直连 89 ms", "直连 172 ms", "中继 219 ms")
 # Start second, outgoing strength, incoming pressure. The focused target
 # changes independently of the pilots' firing opportunities.
@@ -45,7 +61,33 @@ PHASES = (
 )
 
 
-def scenario():
+def chinese_message(text, chinese_items):
+    """Render only the synthetic scenario's fixed templates, independently of the parser."""
+    for en, zh in (
+        (" remote armor repaired to ", "远程装甲维修量至"),
+        (" remote armor repaired by ", "远程装甲维修量由"),
+        (" remote capacitor transmitted to ", "远程电容传输至"),
+        (" remote capacitor transmitted by ", "远程电容传输量由"),
+        (" GJ energy neutralized ", " GJ能量中和"),
+        (" GJ energy drained to ", " GJ被吸取到"),
+        (" GJ energy drained from ", " GJ被从"),
+        (" to ", " 对 "),
+        (" from ", " 来自 "),
+    ):
+        if en in text:
+            text = text.replace(en, zh).replace(" - Hits", " - 命中")
+            if zh == " GJ被从":
+                text = text.replace(" - ", "吸取 - ", 1)
+            break
+    else:
+        raise ValueError(text)
+    for en, zh in ITEMS_ZH.items():
+        visible, hint = (zh, en) if chinese_items else (en, zh)
+        text = text.replace(en, f'<localized hint="{hint}">{visible}*')
+    return text
+
+
+def scenario(mixed=False):
     """Return ordered lines and independent numerical expectations, before parsing."""
     rng = Random(271828)
     logs = [[] for _ in range(SECONDS)]
@@ -53,6 +95,8 @@ def scenario():
     rounds = {name: {lane: [] for lane in ROUND_LANES} for name in PILOTS}
 
     def add(second, index, text):
+        if mixed and index in (1, 2):
+            text = chinese_message(text, chinese_items=index == 2)
         line = f"[ {utc(START + second, TIME_FMT)} ] (combat) {text}"
         logs[second].append((str(index), PILOTS[index], line))
 
@@ -85,7 +129,7 @@ def scenario():
             module = "Large Remote Armor Repairer II"
             add(second, i, f"{hp} remote armor repaired to {target}[SIM](Nestor) - {module}")
             add(second, j, f"{hp} remote armor repaired by {PILOTS[i]}[SIM](Nestor) - {module}")
-    # Stagger neutralizer activations. The first color in an English Gamelog
+    # Stagger neutralizer activations. The first color in a Gamelog
     # determines direction. Only incoming neutralization subtracts from NET.
     for i, name in enumerate(PILOTS):
         net = rolling[name][NET]
@@ -123,7 +167,7 @@ def scenario():
             add(
                 second,
                 i,
-                f"{sign}{amount} GJ energy drained {side} 夜幕[SIM](Bhaalgorn) - Heavy Nosferatu II",
+                f"{sign}{amount} GJ energy drained {side} 夜幕[SIM](Bhaalgorn) - Heavy Energy Nosferatu II",
             )
             net[second] += -amount if incoming else amount
     return logs, rolling, rounds
@@ -166,7 +210,15 @@ def check_curves(replay, rolling, rounds):
     fights = battles_for(replay)
     assert len(fights) == len(PILOTS) and {f.pilot for f in fights} == set(PILOTS)
     assert all(f.kind == "交火" and f.start == START and f.duration == SECONDS for f in fights)
-    sessions = [tracks[0] for tracks in replay.tracks.values()]
+    # The audit matches literal module names. Normalize just this scenario's
+    # repairer on copies, leaving the localized replay and its curves untouched.
+    repairer = "Large Remote Armor Repairer II"
+    sessions = []
+    for (session,) in replay.tracks.values():
+        events = [
+            replace(e, module=repairer) if e.module == ITEMS_ZH[repairer] else e for e in session.events
+        ]
+        sessions.append(replace(session, events=events))
     assert matched_repairs(sessions) == {0: sum(len(links[3]) for links in rounds.values())}
     series = {f.pilot: Series(replay, f) for f in fights}
     team = Series(replay, fights[0], combined=True)
@@ -228,8 +280,8 @@ def check_curves(replay, rolling, rounds):
     return result
 
 
-def verify(output: Path):
-    logs, rolling, rounds = scenario()
+def verify(output: Path, mixed=False):
+    logs, rolling, rounds = scenario(mixed)
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as tmp:
         path = record(Path(tmp), logs)
@@ -255,7 +307,7 @@ def verify(output: Path):
                             raw = rolling[m["name"]][lane]
                             assert data[metric] == sum(raw[max(0, t - width + 1) : t + 1]) / width
         body = path.read_bytes()
-    target = output / "FleetScope-四人七项演示.fsroom"
+    target = output / (f"FleetScope-{VERSION}-Demo.fsroom" if mixed else "FleetScope-四人七项演示.fsroom")
     if target.exists():
         if target.read_bytes() != body:
             raise FileExistsError(f"请选择其他输出目录，已有不同内容的 {target.name}")
@@ -264,6 +316,7 @@ def verify(output: Path):
     report = dict(
         version=VERSION,
         synthetic=True,
+        mixed_languages=mixed,
         file=target.name,
         sha256=hashlib.sha256(body).hexdigest(),
         duration_seconds=SECONDS,
@@ -283,4 +336,6 @@ def verify(output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    verify(parser.parse_args().output)
+    parser.add_argument("--mixed-language", action="store_true", help="生成中英文混合的四人演示录像")
+    args = parser.parse_args()
+    verify(args.output, args.mixed_language)

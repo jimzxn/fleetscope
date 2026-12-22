@@ -62,7 +62,8 @@ def probe(public=False):
         for i, c in enumerate(clients):
             if not c.state()["log_supported"]:
                 raise RuntimeError("联机原文协商失败")
-            line = f"[ {stamp} ] (combat) {500 + i} to Test Target - Laser - Hits"
+            shot = "500 to Test Target - Laser - Hits" if i == 0 else "501 对 测试目标 - 脉冲激光器 II - 命中"
+            line = f"[ {stamp} ] (combat) {shot}"
             fleet = feeds[c] = LiveFleet()
             session = fleet.sessions[c.name] = Session(Header(c.name, at), Path())
             for _ in range(2):

@@ -86,7 +86,7 @@ class Preferences(QDialog):
         row.addWidget(browse)
         layout.addLayout(row)
         layout.addWidget(
-            small_note("仅从所选文件夹读取英文 Gamelogs。角色由 Listener 识别，旧记录不会触发实战提示。")
+            small_note("只读所选文件夹的 Gamelogs，自动识别简体中文和英文。旧记录不会触发实战提示。")
         )
         layout.addWidget(line())
         self.alerts = QCheckBox("实战视觉提示")

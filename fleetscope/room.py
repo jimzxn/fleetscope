@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from queue import Empty, SimpleQueue
 from time import monotonic
 
-from .room_lines import validate_line
+from .room_lines import chinese_cap_warning, validate_line
 from .room_metrics import MAX_PILOTS, validate_rows
 from .room_wire import (
     ALPN,
@@ -69,6 +69,7 @@ class RoomClient:
         self._commands = SimpleQueue()
         self._published = ([], monotonic())
         self._log_pilots = set()
+        self._host_zh_cap = self.ticket is None
         self._out = LogQueue()
         self._gap_ack = 0
         self._received = deque(maxlen=LOG_LIMIT)
@@ -148,6 +149,9 @@ class RoomClient:
                 try:
                     validate_line(line)
                 except ValueError:
+                    self._out.gaps += 1
+                    continue
+                if not self._host_zh_cap and chinese_cap_warning(line):
                     self._out.gaps += 1
                     continue
                 self._out.append((pilot, line), audience)
@@ -289,12 +293,15 @@ class RoomClient:
                     return "房主身份不符，已断开"
                 self._traffic(conn)
                 channel = Channel(await conn.open_bi())
-                await channel.send({"token": self.ticket.token, "name": self.name, "log_v": LOG_VERSION})
+                await channel.send(
+                    {"token": self.ticket.token, "name": self.name, "log_v": LOG_VERSION, "zh_cap": True}
+                )
                 self._update(status="已连接，等待房主批准")
                 decision = await channel.read(512, 100)
                 if decision.get("accepted") is not True:
                     return ENDINGS.get(decision.get("end"), "房主未批准")
                 raw = type(decision.get("log_v")) is int and decision["log_v"] == LOG_VERSION
+                self._host_zh_cap = decision.get("zh_cap") is True
                 uid = 0
                 closing = more = False
                 while not self._stop.is_set() or (raw and (not closing or more or self._pending())):
@@ -378,6 +385,7 @@ class _Peer:
     updated: float = field(default_factory=monotonic)
     connection: object = None
     raw: bool = False
+    zh_cap: bool = False
     pilots: set = field(default_factory=set)
     cursor: LogCursor = field(default_factory=LogCursor)
     delivery: LogQueue = field(default_factory=LogQueue)
@@ -504,7 +512,10 @@ class _Host:
             recipient.delivery.gaps += gaps
             if key in audience or key == uid:
                 for entry in accepted:
-                    recipient.delivery.append(entry)
+                    if not recipient.zh_cap and chinese_cap_warning(entry[-1]):
+                        recipient.delivery.gaps += 1
+                    else:
+                        recipient.delivery.append(entry)
 
     def _board(self):
         local = self.members[self.me]
@@ -626,9 +637,12 @@ class _Host:
             peer.connection = conn
             peer.rows = []
             peer.raw = type(hello.get("log_v")) is int and hello["log_v"] == LOG_VERSION
+            peer.zh_cap = peer.raw and hello.get("zh_cap") is True
             reply = {"accepted": True}
             if peer.raw:
                 reply["log_v"] = LOG_VERSION
+                if peer.zh_cap:
+                    reply["zh_cap"] = True
             await channel.send(reply)
             await self._exchange(uid, peer, conn, channel)
         except (iroh.IrohError, TimeoutError, OSError, ValueError, TypeError, KeyError, RecursionError):

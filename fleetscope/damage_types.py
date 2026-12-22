@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 
+from .zh_weapons import weapon_key
+
 EM, THERMAL, KINETIC, EXPLOSIVE = "电磁", "热能", "动能", "爆炸"
 MIXED, UNASSIGNED = "混合", "未分类"
 TYPE_BARS = (EM, THERMAL, KINETIC, EXPLOSIVE, MIXED, UNASSIGNED)
@@ -250,6 +252,11 @@ def _turret(name: str) -> Profile | None:
 @lru_cache(maxsize=2048)
 def damage_profile(module: str) -> Profile:
     """Only the parsed weapon field may supply a damage profile."""
+    if not module.isascii() and len(module) <= 160:
+        if m := _LOADED.fullmatch(module):
+            module = f"{weapon_key(m[1])}, {weapon_key(m[2])}"
+        else:
+            module = weapon_key(module)
     name = " ".join(module.casefold().replace("'", "").replace("‘", "").replace("’", "").split())
     if not name or len(name) > 160:
         return UNKNOWN

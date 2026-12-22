@@ -15,6 +15,11 @@ WINDOWS = (5, 10, 30)
 FIT_FORMAT = "fleetscope-fit-v1"
 
 
+def default_config() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".config"))
+    return base / "FleetScope"
+
+
 def mapping(data):
     if not isinstance(data, dict):
         raise ValueError("应为 JSON 对象")

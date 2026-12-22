@@ -14,13 +14,9 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import VERSION
 from .activation import ActivationServer, request_activation
+from .profiles import default_config
 from .style import configure
 from .window import MainWindow
-
-
-def default_config() -> Path:
-    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".config"))
-    return base / "FleetScope"
 
 
 def arguments(argv=None):

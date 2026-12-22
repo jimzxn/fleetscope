@@ -1,6 +1,6 @@
 [project]
 name = "fleetscope"
-version = "2.1.0"
+version = "2.1.1"
 description = "Local multi-pilot combat monitor for EVE Online game logs"
 requires-python = ">=3.11"
 dependencies = ["PySide6-Essentials==6.10.3", "iroh==1.2.0"]

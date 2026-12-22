@@ -1,20 +1,36 @@
-# FleetScope 2.1 · EVE 多角色战斗监控与复盘
+# FleetScope 2.1.1 · EVE 多角色战斗监控与复盘
 
-FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以同时监控多个角色，和队友共享战斗数据，战后沿同一条时间轴复盘整支队伍。
+FleetScope 读取本机 EVE Online 战斗日志，可以同时监控多个角色，和队友共享战斗数据，战后沿同一条时间轴复盘整支队伍。
 
-**[下载 Windows x64 版](https://github.com/jimzxn/fleetscope/releases/download/v2.1.0/FleetScope-2.1.0-Windows-x64.zip)** · [四人演示录像](https://github.com/jimzxn/fleetscope/releases/download/v2.1.0/FleetScope-2.1.0-Demo.fsroom) · [2.1 更新说明与校验值](docs/releases/v2.1.0.md)
+**[下载 FleetScope 2.1.1 · Windows x64（36.4 MiB）](https://github.com/jimzxn/fleetscope/releases/download/v2.1.1/FleetScope-2.1.1-Windows-x64.zip)** · [更新说明](https://github.com/jimzxn/fleetscope/releases/tag/v2.1.1) · [SHA-256 校验值](https://github.com/jimzxn/fleetscope/releases/download/v2.1.1/SHA256SUMS-2.1.1.txt) · [四人演示录像](https://github.com/jimzxn/fleetscope/releases/download/v2.1.1/FleetScope-2.1.1-Demo.fsroom)
 
-关闭旧版，完整解压到新目录，保留 `_internal`。运行 `FleetScope.exe` 开始实时监控。只想看录像时运行 `FleetScopeReplay.exe`，按 **Ctrl+O → 房间回放** 打开演示文件，无需启动游戏。
+**2.1.1 支持简体中文客户端。** 游戏里显示中文或英文物品名都可以，不用切换语言。实时监控、历史筛选、单机复盘和房间录像都能同时读取中英文日志。
 
-## 2.1 全队复盘
+关闭旧版，完整解压到新目录，保留 `_internal` 文件夹。无需安装 Python。两个程序默认共用设置，请按用途打开其中一个。
 
-从 **房间回放 → 全队复盘 → 角色对比** 进入。左侧勾选角色，顶部勾选输出、承伤、收修、给修、净电容、毁电和被毁电。每个角色固定一种颜色，所有曲线按游戏 UTC 对齐。按住 Ctrl 点击可单看一个人或一项指标。
+| 想做什么 | 操作 |
+|---|---|
+| 实时看输出、承伤、遥修和电容 | 运行 `FleetScope.exe`，在角色的「日志」页确认战斗行数随游戏更新。 |
+| 复盘自己的战斗 | 运行 `FleetScopeReplay.exe`，把一份或多份 Gamelogs 的 `.txt` 文件拖进窗口。 |
+| 先试全队复盘 | 下载[四人演示录像](https://github.com/jimzxn/fleetscope/releases/download/v2.1.1/FleetScope-2.1.1-Demo.fsroom)，把 `.fsroom` 文件拖进复盘窗口。无需启动游戏。 |
 
-![四名合成角色的七项同轴对比](docs/验证数据/2.0.0b8-七项对比.png)
+## 用四人演示试试中英文混合复盘
 
-单击固定某一秒，双击查看战斗原文。拖选时间段后可以查看区间总量和逐笔明细。[自选指标示例](docs/验证数据/2.0.0b8-自选指标.png) · [逐笔原文示例](docs/验证数据/2.0.0b6-逐笔原文.png) · [战斗复盘指南](docs/战斗复盘.md)
+这段 3 分钟的合成录像里，南风使用全中文，青柠汽水使用中文界面和英文物品名，北辰和纸鸢使用英文客户端。进入 **全队复盘 → 角色对比**，保持 10 秒平滑，在曲线上单击 **12:01:06 UTC**。
+
+这时南风的承伤是 **780.8 DPS**，收修是 **167.0 HP/s**，外部净电容是 **−37.9 GJ/s**。左侧勾选角色，顶部可以自由组合输出、承伤、收修、给修、净电容、毁电和被毁电。每个角色固定一种颜色，所有曲线按游戏 UTC 对齐。
+
+![四人演示在 12:01:06 的承伤、收修和净电容](docs/验证数据/2.1.1-角色对比.png)
+
+双击同一秒查看四人的战斗原文。最后两行可以对照同一笔 **268 GJ** 的传电。青柠汽水的中文日志记录了发出，纸鸢的英文日志记录了收到。选中任意一行，点「定位曲线」就能回到对应时刻。
+
+![四名角色同一秒的 10 条中英文记录](docs/验证数据/2.1.1-中英文原文.png)
+
+拖选时间段后可以查看区间总量和逐笔明细。[自选指标示例](docs/验证数据/2.0.0b8-自选指标.png) · [战斗复盘指南](docs/战斗复盘.md)
 
 ## 和队友一起录制
+
+**有队友使用中文客户端时，建议全队升级到 2.1.1。** 旧版能接收统计，但无法从中文原文生成复盘曲线。向旧版发送时会跳过中文缺电提示。已经保存中文战斗原文的录像可以用新版重新打开。
 
 1. 在实时监控中按 **Ctrl+J** 创建房间。给每名队友私发一份一次性邀请，批准加入后可先用模拟数据验证连接。公网穿透使用 iroh 公共测试中继，直连时对端可能看到你的 IP。也可以选 **仅局域网**。
 2. 征得队友同意后，至少一人开启 **录制房间**。每个人勾选自己要共享统计的角色，愿意提供逐笔明细的角色再勾 **战斗原文**。两项默认关闭，只有开启后新增的战斗行和缺电提示会作为原文发送。其他成员可以保存，撤回不会删除已有记录。
@@ -75,7 +91,7 @@ FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以
 
 ## 第一次运行
 
-1. 使用本机构建的 Windows x64 程序包，或从 Releases 的 **Assets** 下载所需版本的 ZIP 与对应校验文件。[核对校验值](docs/模块明细与被毁电-1.4.0.md#发布包核对)后完整解压，保留 `_internal` 文件夹。源码压缩包不含 EXE。
+1. 在 [2.1.1 更新说明](docs/releases/v2.1.1.md#校验压缩包)中核对 SHA-256 后，完整解压 Windows x64 压缩包，保留 `_internal` 文件夹。GitHub 自动生成的源码压缩包不含 EXE。
 2. 打开 `FleetScopeReplay.exe` 进入离线演示。选择 **Vesper / 白隼** 的 04:52:00 交火，点 **被毁电 → 来袭模块**，双击中和器查看两艘来袭舰船。也可以按 Ctrl+O 导入自己的日志。
 3. 要实时监控时，先关闭复盘窗口再打开 `FleetScope.exe`。两个入口共用设置。按 Ctrl+, 检查日志目录，按 Ctrl+M 切换紧凑模式，按 Ctrl+T 置顶。
 
@@ -93,7 +109,7 @@ FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以
 
 **同步配装**　选中角色，点 Rufa 或按 Ctrl+Shift+R。从 EFT、Rufa 原生 JSON 或导出的 Stats 预览差异，勾选要同步的字段。关联文件可重复读取。试算复用单独安装的 Rufa 中文版，直接读取已导出的统计无需安装 Rufa。
 
-**播放选区**　离线入口全程不启动监听。将一份或多份英文 Gamelogs 拖入窗口，点击“承伤 + 收修”，在曲线上框选再按 P 播放选区。双击任意秒进入逐秒回放，Ctrl+B 返回。Ctrl+, 可分别设置展开与紧凑两种模式的不透明度。
+**播放选区**　离线入口全程不启动监听。将一份或多份 Gamelogs 拖入窗口，点击“承伤 + 收修”，在曲线上框选再按 P 播放选区。双击任意秒进入逐秒回放，Ctrl+B 返回。Ctrl+, 可分别设置展开与紧凑两种模式的不透明度。
 
 **三角色回放**　从源码目录将[三份脱敏样本](docs/验证数据/三开回放-1.4.0)一起拖入离线窗口，按[验证记录](docs/模块明细与被毁电-1.4.0.md)核对收发两端的数值。样本与本机快捷方式均不随 Windows 程序包分发。
 
@@ -111,7 +127,7 @@ FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以
 
 ## 项目结构
 
-- fleetscope/events.py 负责从英文日志的文字、颜色和富文本角色结构提取事件。
+- fleetscope/events.py 负责从中英文日志的文字、颜色和富文本角色结构提取事件。zh_weapons.py 将中文装备名映射到共用的武器和伤害属性分类规则。
 - fleetscope/room.py 与 room_wire.py 负责临时房间、邀请、穿透、消息校验与转发。room_metrics.py 只提取允许共享的指标，room_dialog.py 负责房间窗口。
 - fleetscope/room_lines.py 限定原文授权范围。room_recording.py 读写 .fsroom，room_viewer.py 回放房间统计，room_review.py 复用单机曲线分析已共享的战斗原文。
 - fleetscope/room_comparison.py 按游戏 UTC 对齐各角色的单人片段，room_plot.py 绘制同轴曲线，room_compare_view.py 负责选择角色和读取同一秒的数值。
@@ -149,7 +165,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 & .\.venv\Scripts\python.exe -m tools.field_regression --directory docs\验证数据\三开回放-1.4.0 --output .build\qa\rounds --screenshots
 & .\.venv\Scripts\python.exe -m tools.room_regression --output .build\qa\room-replay
 & .\.venv\Scripts\python.exe -m tools.audit_replay --through 20261219
-& .\.venv\Scripts\python.exe -m tools.room_comparison_regression --output .build\qa\room-comparison
+& .\.venv\Scripts\python.exe -m tools.room_comparison_regression --mixed-language --output .build\qa\room-comparison
 ~~~
 
 以下是本机特定数据集的验算和模拟监听压测入口。field_regression 使用 2026-12-19 17:13:23 至 17:16:23 UTC 的三个会话，按 100、200 和 1,200 毫秒的模拟差值写入临时目录。默认只输出匿名统计，加 --local-replay 会另外生成脱敏的本机回放文件。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable
@@ -10,7 +11,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .engine import Session
-from .events import LOG_LINE, TIME_FMT, Event, parse_header, parse_record, timestamp, utc
+from .events import (
+    CAP_LABELS,
+    EW_KINDS,
+    LOG_LINE,
+    REPAIRS_IN,
+    REPAIRS_OUT,
+    TIME_FMT,
+    Event,
+    parse_header,
+    parse_record,
+    timestamp,
+    utc,
+)
 from .profiles import Fit, Pilot, RepGroup
 from .reader import HEADER_SIZE, MAX_LINE, open_log
 
@@ -23,6 +36,25 @@ class Log:
     end: int
     count: int
     categories: frozenset[str] = frozenset()
+
+
+# Skip rich-text parsing for ordinary shots while scanning entire log folders.
+# Parse possible support lines with the same grammar as playback, including direction.
+_SUPPORT = re.compile("remote |GJ|attempt|jammed|locks broken|远程|试图跃迁|干扰|目标锁定丢失".encode())
+_CATEGORIES = {
+    **dict.fromkeys(REPAIRS_OUT, "给修"),
+    **dict.fromkeys(REPAIRS_IN, "收修"),
+    **dict.fromkeys(CAP_LABELS, "电容"),
+    **dict.fromkeys(EW_KINDS, "电子战"),
+}
+
+
+def _category(line: bytes) -> str:
+    if len(line) <= MAX_LINE and _SUPPORT.search(line):
+        record = parse_record(line)
+        if record and record.event:
+            return _CATEGORIES.get(record.event.kind, "火力")
+    return "火力"
 
 
 def index_folder(directory: Path, cancel: Callable[[], bool] = lambda: False) -> tuple[list[Log], int]:
@@ -50,16 +82,7 @@ def index_folder(directory: Path, cancel: Callable[[], bool] = lambda: False) ->
                         last = line
                         if b"(combat)" in line[:50]:
                             count += 1
-                            if b"remote armor repaired to" in line or b"remote shield boosted to" in line:
-                                categories.add("给修")
-                            elif b"remote armor repaired by" in line or b"remote shield boosted by" in line:
-                                categories.add("收修")
-                            elif b" GJ" in line or b"capacitor transmitted" in line:
-                                categories.add("电容")
-                            elif b"attempt" in line or b"jammed" in line or b"locks broken" in line:
-                                categories.add("电子战")
-                            else:
-                                categories.add("火力")
+                            categories.add(_category(line))
                 m = LOG_LINE.match(last.decode("utf-8", "replace").rstrip())
                 if m:
                     latest = max(h.start, timestamp(m[1]))
@@ -73,7 +96,9 @@ def read_session(path: Path, cancel: Callable[[], bool] = lambda: False) -> Sess
     with open_log(path) as src:
         header = parse_header(src.read(HEADER_SIZE))
         if not header:
-            raise ValueError("缺少 Listener 或 Session Started")
+            raise ValueError(
+                "无法识别角色或会话时间，请检查“收听者 / 进程开始”或“Listener / Session Started”。"
+            )
         session = Session(header, path)
         src.seek(0)
         for i, line in enumerate(src):
@@ -110,7 +135,7 @@ class Replay:
         if not self.ticks:
             self.ticks = sorted({e.at for s in sessions for e in s.events})
         if not self.ticks:
-            raise ValueError("没有识别到战斗事件，请选择包含英文战斗记录的角色日志。")
+            raise ValueError("没有识别到战斗事件，请选择包含简体中文或英文战斗记录的角色日志。")
         self.start = max(min(s.header.start for s in sessions), self.ticks[0] - 60)
         self.end = max(self.start + 1, self.ticks[-1])
         self.position = float(self.ticks[0])

@@ -160,24 +160,28 @@ def test_optional_pyfa_damage_attributes_match_offline_rules():
     attributes = {114: "电磁", 118: "热能", 117: "动能", 116: "爆炸"}
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         items = db.execute("""
-            SELECT t.typeName, group_concat(a.attributeID || '=' || a.value)
+            SELECT t.typeName, t.typeName_zh, group_concat(a.attributeID || '=' || a.value)
             FROM invtypes t JOIN invgroups g USING (groupID) JOIN dgmtypeattribs a USING (typeID)
             WHERE t.published = 1 AND g.categoryID IN (7, 8, 18, 66)
               AND a.attributeID IN (114, 116, 117, 118) AND a.value > 0
             GROUP BY t.typeID
         """).fetchall()
         turrets = db.execute("""
-            SELECT groupID, typeName FROM invtypes
-            WHERE published = 1 AND groupID IN (53, 74) AND typeName NOT LIKE 'Civilian %'
+            SELECT groupID, typeName, typeName_zh FROM invtypes
+            WHERE published = 1 AND groupID IN (53, 55, 74, 1986, 4060)
         """).fetchall()
-    assert len(items) == 1068 and len(turrets) == 435
-    for group, name in turrets:
-        assert damage_profile(name) == (LASER_DEFAULT if group == 53 else HYBRID_DEFAULT), name
-    for name, fields in items:
+    assert len(items) == 1068 and len(turrets) == 642
+    for group, name, zh in turrets:
+        assert weapon_class(zh) == weapon_class(name) == ("电弧投射器" if group == 4060 else "炮台"), zh
+        assert damage_profile(zh) == damage_profile(name), zh
+        if group in (53, 74) and not name.startswith("Civilian "):
+            assert damage_profile(name) == (LASER_DEFAULT if group == 53 else HYBRID_DEFAULT), name
+    for name, zh, fields in items:
         present = {int(k): float(v) for k, v in (field.split("=") for field in fields.split(","))}
         expected = " + ".join(label for key, label in attributes.items() if key in present)
         assert damage_type(name) == ("四属性混合" if len(present) == 4 else expected), name
         profile = damage_profile(name)
+        assert damage_profile(zh) == profile and weapon_class(zh) == weapon_class(name), zh
         assert not isinstance(profile, Split) or not profile.family, name
         bars = type_totals({profile: sum(present.values())})
         assert dict(bars) == pytest.approx({attributes[k]: v for k, v in present.items()}), name

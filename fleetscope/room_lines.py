@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from .events import LOG_LINE, Record, parse_record, plain
+from .events import CAP_LOW_ZH, LOG_LINE, Record, parse_record, parse_transit, plain
 from .reader import Batch, LineSubscription, subscribe_lines
 
 if TYPE_CHECKING:
@@ -31,7 +31,12 @@ def validate_line(line: str) -> Record:
         raise error
     try:
         body = plain(match[3])
-        if not body or "\ufffd" in body or body.startswith(("Jumping from ", "Undocking from ")):
+        if (
+            not body
+            or "\ufffd" in body
+            or body.startswith(("Jumping from ", "Undocking from "))
+            or parse_transit(0, body)
+        ):
             raise error
         record = parse_record(line)
     except (ValueError, OSError, OverflowError) as exc:
@@ -44,6 +49,14 @@ def validate_line(line: str) -> Record:
     if event and not (0 <= event.amount <= 1e12 and 0 <= event.required <= 1e12):
         raise error
     return record
+
+
+def chinese_cap_warning(line: str) -> bool:
+    """Older peers accept unrecognized combat lines but reject unfamiliar notifications."""
+    if "(notify)" not in line:
+        return False
+    m = LOG_LINE.fullmatch(line)
+    return bool(m and m[2] == "notify" and CAP_LOW_ZH.fullmatch(plain(m[3])))
 
 
 class RoomLineSource:

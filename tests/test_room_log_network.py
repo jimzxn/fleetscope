@@ -172,6 +172,35 @@ def test_legacy_handshake_receives_only_snapshots(session, monkeypatch):
     assert {"accepted"} in seen
 
 
+def test_chinese_notifications_require_support_on_each_hop(session, monkeypatch):
+    host, join = session
+    modern = join()
+    send = room.Channel.send
+
+    async def legacy(self, packet, *args):
+        packet.pop("zh_cap", None)
+        await send(self, packet, *args)
+
+    monkeypatch.setattr(room.Channel, "send", legacy)
+    older = join()
+    assert modern.state()["log_supported"] and older.state()["log_supported"]
+    shot = "[ 2026.12.19 17:14:13 ] (combat) 220 对 测试目标 - 425mm磁轨炮 II - 命中"
+    cap = "[ 2026.12.19 17:14:13 ] (notify) 激光炮需要18单位电荷。电容器只有1单位。"
+    english = (
+        "[ 2026.12.19 17:14:13 ] (notify) Laser requires 18 units of charge. The capacitor has only 1 unit."
+    )
+    for sender, name in [(modern, "新"), (host, "房主"), (older, "旧")]:
+        share(sender, name)
+        sender.send_logs([(name, entry) for entry in (shot, cap, english)])
+        for peer in (host, modern, older):
+            compatible = sender is not older and peer is not older
+            expected = [shot, cap, english] if compatible else [shot, english]
+            entries, gaps = collect(peer, len(expected))
+            assert [row[-1] for row in entries] == expected
+            assert gaps == int(not compatible)
+            assert peer.state()["ready"]
+
+
 def test_log_cursor_bounded_retries_revoke_and_invalid_line(monkeypatch):
     monkeypatch.setattr(room_wire, "LOG_LIMIT", 3)
     q, cursor = LogQueue(), LogCursor()

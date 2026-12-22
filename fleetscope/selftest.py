@@ -56,10 +56,17 @@ def run(app, destination: Path | None) -> int:
             if mode == 0 and w.fleet.last_batch.sampled:
                 now = int(time.time())
                 for j in range(3):
-                    head = f"Listener: Pilot {j}\nSession Started: {utc(now - 40, TIME_FMT)}\n"
-                    line = f"[ {utc(now, TIME_FMT)} ] (combat) {150 + j} remote armor repaired to Test - Armor II\n"
+                    if j == 1:
+                        head = f"收听者: Pilot {j}\n进程开始: {utc(now - 40, TIME_FMT)}\n"
+                        repair = f"{150 + j}远程装甲维修量至Test - 远程装甲维修器 II"
+                        shot = f'{100 + j} 来自 Other - <localized hint="Warrior II">武士 II* - 命中'
+                    else:
+                        head = f"Listener: Pilot {j}\nSession Started: {utc(now - 40, TIME_FMT)}\n"
+                        repair = f"{150 + j} remote armor repaired to Test - Armor II"
+                        shot = f"{100 + j} from Other - Warrior II - Hits"
+                    line = f"[ {utc(now, TIME_FMT)} ] (combat) {repair}\n"
                     previous = line.replace(utc(now, TIME_FMT), utc(now - 6, TIME_FMT))
-                    hit = f"[ {utc(now, TIME_FMT)} ] (combat) {100 + j} from Other - Warrior II - Hits\n"
+                    hit = f"[ {utc(now, TIME_FMT)} ] (combat) {shot}\n"
                     (logs / f"{j}.txt").write_bytes((head + previous + previous + line + hit).encode())
                 mode = 1
             elif mode == 1 and len(w.board.rows) == 3:
@@ -68,6 +75,7 @@ def run(app, destination: Path | None) -> int:
                     done("live totals")
                     return
                 data["live_pilots"] = 3
+                data["mixed_client_languages"] = True
                 if w.board.total_types != {"爆炸": 303}:
                     done("live incoming types")
                     return

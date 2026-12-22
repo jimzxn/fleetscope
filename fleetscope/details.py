@@ -364,7 +364,7 @@ def diagnostics(s: Snapshot, live: bool):
     d = Detail([("监控项", 26), ("状态", 74)], title="日志健康")
     session = s.session
     if not session:
-        d.empty = "等待带有 Listener 的角色日志"
+        d.empty = "等待含有“收听者”或 Listener 的角色日志"
         return d
     d.facts = [
         ("已读行", str(session.lines), WHITE),
@@ -401,7 +401,7 @@ def diagnostics(s: Snapshot, live: bool):
         d.rows.append(["启动处理", "从文件尾部载入最近记录，计数不含较早行"])
     d.rows += [[key, (str(n), AMBER)] for key, n in session.issues.items() if n]
     d.note = (
-        "只读英文 Gamelogs。超过 2 分钟无写入时标记静默，不据此判断是否在线。"
+        "只读简体中文和英文 Gamelogs。超过 2 分钟无写入时标记静默，不据此判断是否在线。"
         if live
         else "回放使用日志 UTC 时间。实战提示关闭。文件总数值与时间窗口统计相互独立。"
     )
