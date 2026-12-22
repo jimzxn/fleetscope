@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .damage_types import Split, damage_profile, profile_label, type_bar
 from .events import QUALITY, Event, weapon_class
 
 # Only these fixed names enter the anonymous export, never a log-supplied module name.
@@ -42,9 +43,12 @@ class DamageGroup:
 @dataclass(slots=True)
 class PeerDamage(DamageGroup):
     hull: str = ""
+    estimated: float = 0.0
 
 
 def damage_label(e: Event, by: str) -> str:
+    if by == "type":
+        return profile_label(damage_profile(e.module))
     if by == "class":
         return weapon_class(e.module)
     if by == "weapon":
@@ -74,10 +78,29 @@ def damage_peers(events: Iterable[Event], by: str, name: str, *, incoming=False)
     """Filter by the exact parent bucket. Never infer the ship of a hull-less shot."""
     groups: dict[tuple[str, str], PeerDamage] = {}
     for e in _attempts(events, incoming):
-        if damage_label(e, by) != name:
+        # A bar may include only a fraction of a hit. The raw rows above it
+        # still count that hit exactly once, with its entire recorded HP.
+        if by == "element":
+            if not incoming or e.kind != "hit_in" or not e.amount:
+                continue
+            profile = damage_profile(e.module)
+            if isinstance(profile, Split):
+                part = dict(profile.allocate(e.amount)).get(name, 0)
+            else:
+                part = e.amount if type_bar(profile) == name else 0
+            if not part:
+                continue
+        elif damage_label(e, by) != name:
             continue
         key = e.peer, e.hull
         if key not in groups:
             groups[key] = PeerDamage(e.peer or "未知对象", hull=e.hull)
-        groups[key].add(e)
+        group = groups[key]
+        if by == "element":
+            group.hits += 1
+            group.total += part
+            if isinstance(profile, Split):
+                group.estimated += part
+        else:
+            group.add(e)
     return sorted(groups.values(), key=lambda row: (-row.total, -row.hits, -row.misses, row.name, row.hull))

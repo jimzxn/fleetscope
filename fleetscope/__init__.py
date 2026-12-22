@@ -1,3 +1,3 @@
 """FleetScope local fleet combat monitor."""
 
-VERSION = "1.4.0"
+VERSION = "2.0.0b4"

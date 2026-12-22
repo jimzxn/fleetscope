@@ -10,6 +10,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from fleetscope import details
+from fleetscope.board import TYPE_COL
+from fleetscope.damage_types import TYPE_BARS, type_totals
 from fleetscope.dialogs import Library, Roster, TimeJump
 from fleetscope.engine import snapshot
 from fleetscope.events import TIME_FMT, utc
@@ -64,7 +66,7 @@ def write_log(path, pilot, t, body):
     path.write_bytes(msg.encode())
 
 
-@pytest.mark.parametrize("index, header", [(1, "目标角色"), (5, "目标角色"), (6, "攻击者")])
+@pytest.mark.parametrize("index, header", [(1, "目标角色"), (5, "目标角色"), (6, "攻击者"), (7, "攻击者")])
 def test_damage_double_click_pauses_and_matches_inspector(window, app, index, header):
     window.choose(window.order[2])
     ins = window.inspector
@@ -176,7 +178,10 @@ def test_all_panels_and_controls(window, app):
     for i in range(w.inspector.damage.count()):
         w.inspector.damage.setCurrentIndex(i)
         assert w.inspector.table.rowCount() > 0
-    assert w.inspector.damage.currentText() == "承伤 · 伤害分类"
+    assert w.inspector.damage.currentText() == "承伤 · 伤害类型"
+    assert w.inspector.type_chart.isVisible() and not w.inspector.plot.isVisible()
+    w.inspector.damage.setCurrentText("承伤 · 伤害分类")
+    assert w.inspector.plot.isVisible() and not w.inspector.type_chart.isVisible()
     assert "攻击者" in w.inspector.note.toolTip()
     w.inspector.damage.setCurrentText("输出 · 伤害分类")
     assert w.inspector.table.rowCount() == 2 and "对外毁电" in w.inspector.note.toolTip()
@@ -196,6 +201,88 @@ def test_all_panels_and_controls(window, app):
     w.detail_visible(False)
     w.footer.show_details.click()
     assert w.cfg.details and w.inspector.isVisible()
+
+
+@pytest.mark.parametrize("mini,width", [(True, 704), (False, 892)])
+def test_type_column_opens_matching_pilot_and_updates_histogram(window, app, mini, width):
+    w = window
+    w.set_compact(mini)
+    w.resize(width, w.height())
+    app.processEvents()
+    board, ins = w.board, w.inspector
+    x, width = board.spans()[TYPE_COL]
+    assert width >= 11 * len(TYPE_BARS)
+    assert board.total_types.total() == sum(row.sums["hit_in"] for row in board.rows)
+    pos = QPoint(x + width // 2, board.head + board.row_height * 3 // 2)
+    QTest.mouseDClick(board, Qt.MouseButton.LeftButton, pos=pos)
+    app.processEvents()
+    assert w.choice == w.order[1] and not w.cfg.compact
+    assert ins.type_chart.isVisible() and ins.damage.currentText() == "承伤 · 伤害类型"
+    for seconds in (5, 10, 30):
+        w.set_width(seconds)
+        assert ins.type_chart.seconds == seconds
+        assert ins.type_chart.amounts == type_totals(board.rows[1].damage_types)
+        assert ins.type_chart.amounts.total() == board.rows[1].sums["hit_in"]
+    w.choose(w.order[0])
+    assert ins.type_chart.amounts == type_totals(board.rows[0].damage_types)
+    assert "DPS" in ins.type_chart.toolTip() and not ins.type_chart.grab().isNull()
+    removed = board.rows[2].damage_types.total()
+    before = board.total_types.total()
+    w.hide_pilot(w.order[2])
+    assert board.total_types.total() == before - removed
+    ins.select_tab(0)
+    assert ins.plot.isVisible() and not ins.type_chart.isVisible()
+
+
+def test_live_incoming_types_use_only_new_listener_hits(app, tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    w = MainWindow(tmp_path / "settings.json", directory=logs)
+    try:
+        w.show()
+        spin_until(lambda: bool(w.fleet.last_batch.sampled))
+        t = int(time.time())
+        log = logs / "one.txt"
+        write_log(log, "Pilot A", t, "80 from Hostile - Scourge Heavy Missile - Hits")
+        spin_until(lambda: bool(w.board.rows) and w.board.total_types["动能"] == 80)
+        w.show_damage_types("Pilot A")
+        with log.open("ab") as stream:
+            for body in (
+                "20 from Hostile - Nova Torpedo - Hits",
+                "40 to Hostile - Hammerhead II - Hits",
+                "Hostile misses you completely - Acolyte II",
+            ):
+                stream.write(f"[ {utc(t, TIME_FMT)} ] (combat) {body}\n".encode())
+        spin_until(lambda: w.inspector.type_chart.amounts.total() == 100)
+        assert w.board.total_types == w.inspector.type_chart.amounts == {"动能": 80, "爆炸": 20}
+        assert w.inspector.table.rowCount() == 3  # Misses only affect the attempt counts.
+        with log.open("ab") as stream:
+            for body in (
+                "100 from Laser Pilot - Mega Pulse Laser II - Hits",
+                "200 from Rail Pilot - 250mm Railgun II - Hits",
+                "120 from Beam Pilot - Imperial Navy Multifrequency L - Hits",
+                "110 from Laser Pilot - Scorch M - Hits",
+                "100 to Another - 425mm Railgun II - Hits",
+            ):
+                stream.write(f"[ {utc(t, TIME_FMT)} ] (combat) {body}\n".encode())
+        chart = w.inspector.type_chart
+        spin_until(lambda: chart.total == 630)
+        assert (
+            chart.amounts
+            == type_totals(w.board.total_types)
+            == {"电磁": 220, "热能": 190, "动能": 200, "爆炸": 20}
+        )
+        assert chart.estimated == {"电磁": 220, "热能": 190, "动能": 120}
+        assert "斜纹" in chart.toolTip() and "电磁60%" in chart.toolTip()
+        seen = []
+        w.inspector.damage_selected.disconnect(w.damage_peers)
+        w.inspector.damage_selected.connect(lambda *args: seen.append(args))
+        left, step = chart.slots()
+        QTest.mouseClick(chart, Qt.MouseButton.LeftButton, pos=QPoint(round(left + step * 1.5), 74))
+        QTest.mouseClick(chart, Qt.MouseButton.LeftButton, pos=QPoint(round(left + step * 5.5), 74))
+        assert seen == [("热能", True, "element")]
+    finally:
+        w.close()
 
 
 def test_selection_reorder_hide_and_demo_isolation(window, app):
@@ -272,8 +359,9 @@ def test_export_private_report(window, monkeypatch, tmp_path):
     assert parsed["window"]["outgoing_efficiency_pct"] == 33.3333
     assert parsed["window"]["outgoing_zero"] == 2
     assert "outgoing_delta_hp_s" not in parsed["window"]
-    assert parsed["window"]["outgoing_hp_s"] == 80.1
-    assert parsed["window"]["received_hp_s"] == 73.4
+    assert parsed["window"]["outgoing_hp_s"] == 801 / 4
+    assert parsed["window"]["received_hp_s"] == 600 / 21
+    assert parsed["window"]["in_neut_gj_s"] == 31
     assert "log_timestamp_to_detection_seconds" not in parsed
 
 
@@ -439,7 +527,8 @@ def test_real_thread_and_background_return(app, tmp_path):
         spin_until(lambda: w.fleet.sessions["Pilot A"].combat == 2)
         assert all(not s.alert for s in w.board.rows)
         w.leave()
-        assert len(w.board.rows) == 1 and w.board.rows[0].rep_out == 10
+        assert len(w.board.rows) == 1 and w.board.rows[0].rep_out is None
+        assert w.board.rows[0].repair_use.actual == 100
         assert len(w.fleet.sessions["Pilot A"].read_delays) >= 2
         w.profiles["Pilot A"].fits.append(Fit("Beta", ship_dps=100))
         w.set_fit(0)
@@ -447,7 +536,8 @@ def test_real_thread_and_background_return(app, tmp_path):
         assert w.board.rows[0].rep_out == 0 and w.board.rows[0].last_ew
         w.load_history([path / "one.txt"])
         spin_until(lambda: w.replay is not None)
-        assert w.board.rows[0].rep_out == 10 and not w.board.rows[0].alert
+        assert w.board.rows[0].rep_out is None and not w.board.rows[0].alert
+        assert w.board.rows[0].repair_use.actual == 100
         w.leave()
     finally:
         w.close()
@@ -486,6 +576,93 @@ def test_scroll_header_and_keyboard(window, app):
     assert w.cfg.compact
     QTest.keyClick(w, Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)
     assert w.cfg.window == 30
+
+
+def test_folded_local_metrics_geometry_and_replay(window, app):
+    w = window
+    initial = w.geometry()
+    w.bar.fold.click()
+    app.processEvents()
+    assert w.fold.horizontal and w.height() <= 55 and not w.inspector.isVisible()
+    assert w.fold.column == 8 and w.fold.strip.entries[0].value == "339.0"
+    assert w.fold_play.isVisible() and not w.playback.isVisible()
+    w.fold_play.click()
+    assert w.replay.playing
+    w.fold_play.click()
+    assert not w.replay.playing
+    for action in w.fold.metrics.actions():
+        action.trigger()
+        assert w.cfg.local_layout.metric == action.data()
+        assert not w.fold.strip.grab().isNull()
+    w.fold.select_metric("types")
+    assert w.fold.strip.entries[0].types == w.board.rows[0].damage_types
+    w.fold.pin.click()
+    assert w.cfg.top and w.fold.pin.isChecked() and w.bar.pin.isChecked()
+    w.fold.direction.click()
+    w.columns.incoming.trigger()
+    app.processEvents()
+    assert w.fold.vertical and w.scroller.isVisible()
+    assert w.width() <= 320 and w.width() >= w.minimumSizeHint().width()
+    assert w.board.columns == [0, 8]
+    w.fold.direction.click()
+    assert w.fold.column == 8 and w.height() <= 55
+    w.fold.expand.click()
+    app.processEvents()
+    assert w.geometry() == initial and w.inspector.isVisible() and w.playback.isVisible()
+    w.set_compact(True)
+    w.bar.fold.click()
+    w.fold.expand.click()
+    assert w.cfg.compact and not w.inspector.isVisible()
+    w.bar.fold.click()
+    w.show_review()
+    assert not w.fold.folded and w.reviewing and w.height() >= 610
+
+
+def test_column_menu_drag_persists_while_folded(window, app):
+    w = window
+    w.bar.columns.click()
+    assert w.columns.isVisible()
+    w.columns.checks["types"].click()
+    assert w.columns.isVisible() and TYPE_COL not in w.board.columns
+    w.columns.close()
+    board = w.board
+    start = QPoint(board.spans()[8][0] + 10, 10)
+    end = QPoint(board.spans()[1][0] + 10, 10)
+    QTest.mousePress(board, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(board, end)
+    QTest.mouseRelease(board, Qt.MouseButton.LeftButton, pos=end)
+    assert board.columns[:3] == [0, 8, 1]
+    w.refresh()
+    initial = w.geometry()
+    w.bar.fold.click()
+    w.fold.select_metric("rep_in")
+    w.close()
+    saved = Settings.read(w.config_path)
+    assert saved.geometry == list(initial.getRect())
+    assert saved.local_layout.metric == "rep_in" and not saved.room_layout.hidden
+    restored = MainWindow(w.config_path, initial_demo=True, watch=False)
+    try:
+        restored.show()
+        app.processEvents()
+        assert restored.board.columns == board.columns
+        assert not restored.fold.folded and not restored.columns.checks["types"].isChecked()
+        restored.columns.reset.trigger()
+        assert restored.board.columns == list(range(11))
+    finally:
+        restored.close()
+
+
+def test_corrupt_column_preferences_keep_a_usable_monitor(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    assert Settings.read(path) == Settings()
+    prefs = {"order": ["dps", [], "pilot", "dps", "obsolete"], "metric": {}, "hidden": ["pilot", "dps"]}
+    other = {"hidden": Settings().room_layout.order, "order": "invalid"}
+    path.write_text(json.dumps({"version": 1, "local_layout": prefs, "room_layout": other}), encoding="utf-8")
+    cfg = Settings.read(path)
+    assert cfg.local_layout.order[:2] == ["pilot", "dps"] and len(cfg.local_layout.order) == 11
+    assert cfg.local_layout.metric == "incoming" and cfg.local_layout.hidden == ["dps"]
+    assert [k for k in cfg.room_layout.order if k not in cfg.room_layout.hidden] == ["pilot", "incoming"]
 
 
 def test_preferences_reload_and_bad_file_preservation(tmp_path, app):

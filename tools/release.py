@@ -43,6 +43,8 @@ def package():
     if not EXE.exists() or not REPLAY.exists():
         raise FileNotFoundError("Build FleetScope.spec first")
     check_versions(ROOT)
+    if not (APP / "_internal" / "iroh" / "iroh_ffi.dll").is_file():
+        raise FileNotFoundError("Missing iroh network runtime")
     included = [EXE, REPLAY]
     for file in (APP / "_internal").rglob("*"):
         if not file.is_file():
@@ -54,6 +56,12 @@ def package():
     guide = (ROOT / "docs" / "上手指南.md").read_text(encoding="utf-8")
     notice.write_text(guide.replace("**", "").replace("## ", "").replace("# ", ""), encoding="utf-8-sig")
     included.append(notice)
+    room = APP / "联机测试说明.txt"
+    room.write_text(
+        (ROOT / "docs" / "联机测试.md").read_text(encoding="utf-8").replace("**", "").replace("#", ""),
+        encoding="utf-8-sig",
+    )
+    included.append(room)
     guide = (ROOT / "docs" / "战斗复盘.md").read_text(encoding="utf-8")
     note = APP / "先看这里-战斗复盘.txt"
     note.write_text(guide.replace("**", "").replace("## ", "").replace("# ", ""), encoding="utf-8-sig")

@@ -31,6 +31,9 @@ def run():
     ap.add_argument("--background", type=int, default=1105)
     ap.add_argument("--compact", action="store_true")
     ap.add_argument(
+        "--damage-types", action="store_true", help="Include mixed incoming damage and the type chart"
+    )
+    ap.add_argument(
         "--ewar", action="store_true", help="Stress the five-minute EWAR history, including third parties"
     )
     ap.add_argument("--result", type=Path, default=Path(".build/qa/benchmark.json"))
@@ -69,6 +72,16 @@ def run():
         "Warp scramble attempt from Hunter to you!",
         "{n} remote armor repaired to Test - Armor II",
     ]
+    if opt.damage_types:
+        cases.extend(
+            [
+                "{n} from One [ABC](Zealot) - Heavy Beam Laser II - Hits",
+                "{n} from Two [ABC](Eagle) - 250mm Railgun II - Hits",
+                "{n} from Three [ABC](Thorax) - 'Augmented' Hammerhead - Hits",
+                "{n} from Four [ABC](Hurricane) - 425mm AutoCannon II - Hits",
+            ]
+        )
+        stats["damage_types"] = True
     cases_count = len(cases)
     sent = {p: [] for p in pilots}
     seen = {p: [] for p in pilots}
@@ -103,6 +116,8 @@ def run():
     if opt.ewar:
         w.inspector.select_tab(1)
         w.inspector.seen.setChecked(True)
+    elif opt.damage_types:
+        w.inspector.show_damage_types()
     stats["ewar_history"] = opt.ewar
     w.show()
     proc = psutil.Process()

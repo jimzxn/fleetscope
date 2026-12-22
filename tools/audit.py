@@ -33,8 +33,11 @@ def summarize(items):
                 zero += 1
         if s.header.start <= at <= s.last:
             snap = snapshot(s.pilot, s, Pilot(), at, 10, live=False)
-            if snap.rep_out == 80.1 and snap.rep_in == 73.4:
-                example = [snap.rep_out, round(snap.efficiency, 2), snap.rep_in]
+            # Preserve the historic ten-second baseline independently of the round display.
+            sent = sum(snap.sums[k] for k in REPAIRS_OUT) / snap.width
+            received = sum(snap.sums[k] for k in REPAIRS_IN) / snap.width
+            if sent == 80.1 and received == 73.4:
+                example = [sent, round(snap.efficiency, 2), received]
     matched = matched_repairs(items)
     return {
         "files_with_combat": sum(s.combat > 0 for s in items),
@@ -53,7 +56,7 @@ def summarize(items):
         "drain": groups["drain_in"] + groups["drain_out"],
         "received_cap": groups["transfer_in"],
         **{"warp_" + d: groups["scram_" + d] + groups["point_" + d] for d in ("seen", "out", "in")},
-        "example_sent_hp_s_efficiency_pct_received_hp_s": example,
+        "historical_10s_sent_hp_s_efficiency_pct_received_hp_s": example,
     }
 
 
@@ -96,7 +99,7 @@ def run():
         "warp_seen": 5758,
         "warp_out": 153,
         "warp_in": 171,
-        "example_sent_hp_s_efficiency_pct_received_hp_s": [80.1, 9.73, 73.4],
+        "historical_10s_sent_hp_s_efficiency_pct_received_hp_s": [80.1, 9.73, 73.4],
     }
     result["baseline_mismatch"] = [k for k, v in expected.items() if result["original"][k] != v]
     print(json.dumps(result, indent=2, ensure_ascii=False))

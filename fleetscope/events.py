@@ -153,11 +153,12 @@ class Record:
     channel: str
     event: Event | None = None
     issue: str = ""  # categories only, no raw content in diagnostic reports
+    transit: Transit | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Transit:
-    """A confirmed jump, or a station departure (empty origin). Replay only."""
+    """A confirmed jump, or a station departure (empty origin)."""
 
     at: int
     origin: str
@@ -167,19 +168,6 @@ class Transit:
 
 JUMP = re.compile(r"Jumping from (.+?) to (.+?)\.?")
 DEPARTURE = re.compile(r"Undocking from .+ to (.+?) solar system\.?")
-
-
-def parse_transit(line: bytes, record: Record, before: int) -> Transit | None:
-    if record.channel != "None" or (b"Jumping from " not in line and b"Undocking from " not in line):
-        return None
-    m = LOG_LINE.match(line.decode("utf-8-sig", "replace").rstrip())
-    if m and "\ufffd" not in m[3]:
-        body = plain(m[3])
-        if jump := JUMP.fullmatch(body):
-            return Transit(record.at, jump[1], jump[2], before)
-        if undock := DEPARTURE.fullmatch(body):
-            return Transit(record.at, "", undock[1], before)
-    return None
 
 
 def parse_header(data: bytes) -> Header | None:
@@ -300,6 +288,12 @@ def parse_record(line: bytes | str) -> Record | None:
     except ValueError:
         return None
     k, raw = m[2], m[3]
+    if k == "None" and "\ufffd" not in raw and ("Jumping from " in raw or "Undocking from " in raw):
+        body = plain(raw)
+        if jump := JUMP.fullmatch(body):
+            return Record(t, k, transit=Transit(t, jump[1], jump[2]))
+        if undock := DEPARTURE.fullmatch(body):
+            return Record(t, k, transit=Transit(t, "", undock[1]))
     if k == "combat":
         if "\ufffd" in raw:
             return Record(t, k, issue="编码异常")

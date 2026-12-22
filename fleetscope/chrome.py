@@ -47,6 +47,7 @@ class Toolbar(QFrame):
 
     def __init__(self):
         super().__init__()
+        self.is_mini = False
         self.row = QHBoxLayout(self)
         h = self.row
         h.setContentsMargins(3, 2, 3, 2)
@@ -83,11 +84,16 @@ class Toolbar(QFrame):
         h.addSpacing(3)
         h.addWidget(self.sep)
         h.addSpacing(3)
+        self.room = button(" 联机", "pilots", "创建或加入舰队房间  Ctrl+J", kind="accent")
+        self.room.setFixedWidth(79)
+        h.addWidget(self.room)
         self.history = button(" 回放", "clock", "选择日志或打开三角色演示  Ctrl+O")
+        self.columns = button("监视列", tip="选择监视列，按住表头左右拖动排序")
+        self.fold = button("收起", tip="收起为单指标横条，默认显示承伤 DPS")
         self.pin = button(" 置顶", "pin", "窗口置顶  Ctrl+T", check=True)
         self.compact = button(" 紧凑", "compact", "切换紧凑面板  Ctrl+M", check=True)
         self.options = button("", "gear", "监控设置与日志目录", kind="flat", size=20)
-        for b in (self.history, self.pin, self.compact, self.options):
+        for b in (self.history, self.columns, self.pin, self.compact, self.fold, self.options):
             h.addWidget(b)
         self.key = None
 
@@ -106,14 +112,24 @@ class Toolbar(QFrame):
         self.status.setStyleSheet(f"color:{color};background:{bg};border-radius:6px;padding:5px 9px;")
 
     def mini(self, v):
+        self.is_mini = v
         self.mark.setPixmap(pixmap("brand", AQUA, 26 if v else 35))
         self.brand.setFont(font(17 if v else 21, True, EN))
-        self.caption.setVisible(not v)
+        self._fit_labels()
         self.row.setSpacing(4 if v else 7)
         self.compact.setIcon(icon("expand" if v else "compact", "#b9cfde"))
         for b, txt in ((self.history, " 回放"), (self.pin, " 置顶"), (self.compact, " 紧凑")):
             b.setText("" if v else txt)
             b.setFixedWidth(39 if v else 78)
+
+    def _fit_labels(self):
+        # Reserve room for the three fixed-width period buttons on narrow monitors.
+        self.brand.setVisible(not self.is_mini and self.width() >= 980)
+        self.caption.setVisible(not self.is_mini and self.width() >= 920)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_labels()
 
 
 class Scrubber(QSlider):

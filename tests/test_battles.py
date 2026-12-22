@@ -209,13 +209,13 @@ def test_trends_crop_without_resetting_window_and_keep_totals_local():
     assert a.duration == 3
     assert list(a.curves[0]) == [150, 150, 0]
     assert list(a.curves[1]) == [2500, 60, 60]
-    assert list(a.curves[2]) == [25.5, 75, 49.5]
+    assert list(a.curves[2]) == [0, 0, 0]  # one round each of shield and armor
     assert all(x == y[1:4] for x, y in zip(a.curves, data.select(window=2).curves, strict=True))
     assert list(b.curves[1]) == [0, 120, 0]
     assert a.stats[1].total == b.stats[1].total == 120
-    assert a.stats[2].mean == b.stats[2].mean == 50
-    assert a.stats[2].peak_offset == 2
-    assert data.select(2, 2, 120).stats[3].mean == 120
+    assert a.stats[2].total == b.stats[2].total == 150
+    assert a.stats[2].mean is b.stats[2].mean is None
+    assert data.select(2, 2, 120).stats[3].mean is None
     assert len(data.between(a)) == 6
     assert data.breakdown(a, 0) == [("Fake Peer", 2, 300)]
     assert data.select().stats[1].total == 5120
@@ -245,8 +245,8 @@ def test_signed_cap_ew_export_and_midnight(tmp_path):
     view = series.select(19, 20, 1)
     assert list(view.curves[4]) == [-60, 15]
     assert view.stats[4].total == -45 and view.stats[4].peak == -60
-    assert list(view.curves[NEUT]) == [400, 0]
-    assert view.stats[NEUT].total == 400 and view.stats[NEUT].mean == 200
+    assert list(view.curves[NEUT]) == [0, 0]
+    assert view.stats[NEUT].total == 400 and view.stats[NEUT].mean is None
     assert "2026.09.13" in interval_text(fight.start, fight.end, True)
     path = tmp_path / "review.csv"
     series.write_csv(path, view)
@@ -256,7 +256,7 @@ def test_signed_cap_ew_export_and_midnight(tmp_path):
     assert values[0]["low_cap_count"] == "1" and values[1]["ewar_count"] == "1"
     assert values[0]["utc"].endswith("23:59:59") and values[1]["utc"].endswith("00:00:00")
     assert float(values[0]["external_net_gj_per_s"]) == -60
-    assert float(values[0]["out_neut_gj_per_s"]) == 400
+    assert float(values[0]["out_neut_gj"]) == 400 and values[0]["out_neut_gj_per_s"] == ""
     assert float(values[1]["out_unknown_damage"]) == 20
     assert "Fake Peer" not in path.read_text(encoding="utf-8-sig")
     assert "transfer_out" not in LANES
@@ -346,7 +346,7 @@ def test_neutralization_targets_modules_mirrors_zero_and_unknown_direction(tmp_p
     series = Series(r, fight)
     view = series.select(window=2)
     assert fight.kind == "其他" and view.duration == 4
-    assert list(view.curves[NEUT]) == [327, 327, 0, 25.75]
+    assert view.stats[NEUT].mean is None  # no two rounds share both module and target
     assert view.stats[NEUT].total == 705.5 and view.stats[4].total == -88
     assert series.breakdown(view, NEUT) == [("B", 3, 705.5), ("C", 1, 0)]
     assert series.breakdown(view, NEUT, by_module=True) == [("Heavy I", 2, 654), ("Heavy II", 2, 51.5)]
@@ -354,12 +354,12 @@ def test_neutralization_targets_modules_mirrors_zero_and_unknown_direction(tmp_p
     assert combined.select(window=2).stats[NEUT] == view.stats[NEUT]
     assert combined.select().stats[4].total == -793.5
     zoom = series.select(1, 1, 2)
-    assert zoom.stats[NEUT].total == 0 and zoom.stats[NEUT].peak == 327
+    assert zoom.stats[NEUT].total == 0 and zoom.stats[NEUT].peak == 0
     dest = tmp_path / "neut.csv"
     series.write_csv(dest, zoom)
     (row,) = csv.DictReader(dest.read_text(encoding="utf-8-sig").splitlines())
     assert row["out_neut_count"] == "1" and float(row["out_neut_gj"]) == 0
-    assert float(row["out_neut_gj_per_s"]) == 327
+    assert row["out_neut_gj_per_s"] == ""
 
 
 def test_downsampling_preserves_extremes_and_order():

@@ -12,12 +12,14 @@ import tempfile
 from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 from fleetscope import VERSION
 from fleetscope.alignment import PairBuffer
 from fleetscope.battles import battles_for
 from fleetscope.damage import damage_peers, group_damage
+from fleetscope.damage_types import MIXED, PROJECTILE, type_totals
 from fleetscope.engine import LiveFleet, Session, snapshot
 from fleetscope.events import TIME_FMT, Header, Record, timestamp, utc
 from fleetscope.profiles import Pilot, Settings
@@ -42,7 +44,11 @@ DIRECTIONS = {
 def read_raw(folder):
     sessions = []
     lines = defaultdict(list)
-    for path in sorted(folder.glob("20261219*.txt")):
+    paths = sorted(folder.glob("20261219*.txt"))
+    if not paths:
+        # The three public fixtures keep the original UTC times but have role-based filenames.
+        paths = [folder / f"{role}.txt" for role in ("火力角色", "承伤角色", "后勤角色")]
+    for path in paths:
         if path.is_symlink():
             continue
         with open_log(path) as f:
@@ -116,11 +122,11 @@ def read_raw(folder):
 
 def independent(raw, t, w):
     rows = [row for row in raw if t - w < row[0] <= t]
-    rates = [sum(n for _, typ, n, _ in rows if typ == kind) / w for kind in FIELDS]
+    out, incoming, received, sent = [sum(n for _, typ, n, _ in rows if typ == kind) for kind in FIELDS]
     attempts = [n for _, typ, n, _ in rows if typ == "armor_out"]
     peak = max((n for at, typ, n, _ in raw if at <= t and typ == "armor_out"), default=0)
     pct = 100 * sum(attempts) / (peak * len(attempts)) if attempts and peak else None
-    return [*rates, pct]
+    return [out / w, incoming / w, received, sent, pct]
 
 
 def equal(a, b):
@@ -139,7 +145,39 @@ def independent_neut(records, t, width):
     actual = sum(e.amount for e in attempts)
     reference = sum(peaks[e.module] for e in attempts)
     pct = 100 * actual / reference if reference and all(peaks[e.module] for e in attempts) else None
-    return actual / width, pct
+    return actual, pct
+
+
+def fixture_rounds(records, size):
+    """This fixture has three repairers and two synchronized neutralizers, one peer per side."""
+    rows = sorted(records)
+    assert len(rows) % size == 0
+    rounds = []
+    for i in range(0, len(rows), size):
+        batch = rows[i : i + size]
+        start = batch[0][0]
+        # Three repair volleys straddle adjacent UTC seconds. Use the known module
+        # count as the independent reference rather than replicating the app's heuristic.
+        assert batch[-1][0] - start <= 1
+        assert not rounds or rounds[-1][0] < start
+        rounds.append((start, sum(n for _, n in batch)))
+    return rounds
+
+
+def live_rate(rounds, t, width):
+    seen = [(at, n) for at, n in rounds if at <= t]
+    if len(seen) < 2:
+        return None if seen and seen[0][0] > t - width else 0
+    (start, amount), (end, _) = seen[-2:]
+    duration = end - start
+    return amount / duration if t < end + duration else 0
+
+
+def review_rate(rounds, t):
+    for (start, amount), (end, _) in pairwise(rounds):
+        if start <= t < end:
+            return amount / (end - start)
+    return None
 
 
 def verify(sessions, raw, roles, out):
@@ -153,6 +191,19 @@ def verify(sessions, raw, roles, out):
     assert sum(len(f.events) for f in fights) == 210
     sent = [e for e in real[roles["火力角色"]].events if e.kind == "neut_out"]
     received = [e for e in real[roles["承伤角色"]].events if e.kind == "neut_in"]
+    attacker, defender, logi = (roles[k] for k in ("火力角色", "承伤角色", "后勤角色"))
+    repairs = fixture_rounds(((at, n) for at, k, n, _ in raw[logi] if k == "armor_out"), 3)
+    incoming_repairs = fixture_rounds(((at, n) for at, k, n, _ in raw[defender] if k == "armor_in"), 3)
+    neuts = fixture_rounds(((e.at, e.amount) for e in sent), 2)
+    incoming_neuts = fixture_rounds(((e.at, e.amount) for e in received), 2)
+    assert repairs == incoming_repairs and neuts == incoming_neuts
+    assert len(repairs) == 22 and len(neuts) == 6
+    rounds = {
+        attacker: {NEUT: neuts},
+        defender: {2: incoming_repairs, IN_NEUT: incoming_neuts},
+        logi: {3: repairs},
+    }
+    lanes = (2, 3, NEUT, IN_NEUT)
     neut_values = {}
     for t in range(START, END + 1):
         for w in (1, *WINDOWS):
@@ -169,24 +220,42 @@ def verify(sessions, raw, roles, out):
             for a, b in ((1, 1), (30, 51), (70, series.length - 1)):
                 zoom = series.select(a, b, w)
                 assert all(x == y[a : b + 1] for x, y in zip(zoom.curves, curve.curves, strict=True))
+                for lane, track in rounds[key].items():
+                    values = (review_rate(track, series.fight.start + i) for i in range(a, b + 1))
+                    covered = [value for value in values if value is not None]
+                    if covered:
+                        assert equal(zoom.stats[lane].mean, sum(covered) / len(covered))
                 result["cropped_intervals"] += 1
         for t in range(START, END + 1):
             for k, session in keys.items():
                 ref = independent(raw[k], t, w)
-                state = snapshot(k, session, Pilot(), t, w)
+                state = snapshot(k, session, Pilot(), t, w, cutoff=START)
                 if not state.enabled:
                     assert not any(ref)
                     result["inactive_windows"] += 1
                     continue
-                fields = [state.dps, state.incoming, state.rep_in, state.rep_out, state.efficiency]
+                fields = [
+                    state.dps,
+                    state.incoming,
+                    state.sums["armor_in"],
+                    state.sums["armor_out"],
+                    state.efficiency,
+                ]
                 assert all(equal(x, y) for x, y in zip(ref, fields, strict=True))
+                bars = type_totals(state.damage_types)
+                assert equal(bars.total(), ref[1] * w) and equal(bars[MIXED], bars.total())
+                result["live_incoming_type_windows"] += 1
                 result["live_vs_raw"] += len(fields)
+                rates = (state.rep_in, state.rep_out, state.neut_out, state.neut_in)
+                for lane, rate in zip(lanes, rates, strict=True):
+                    assert equal(rate, live_rate(rounds[k].get(lane, ()), t, w)), (t, w, lane, rate)
+                result["live_vs_rounds"] += len(lanes)
                 if k in (roles["火力角色"], roles["承伤角色"]):
                     gj, pct, in_gj, in_pct = neut_values[t, w]
                     if k == roles["火力角色"]:
-                        assert equal(state.neut_use.actual / w, gj) and equal(state.neut_use.percent, pct)
+                        assert equal(state.neut_use.actual, gj) and equal(state.neut_use.percent, pct)
                     else:
-                        assert equal(state.in_neut_use.actual / w, in_gj) and equal(
+                        assert equal(state.in_neut_use.actual, in_gj) and equal(
                             state.in_neut_use.percent, in_pct
                         )
                     result["live_vs_raw"] += 2
@@ -194,19 +263,27 @@ def verify(sessions, raw, roles, out):
                 if not 0 <= offset < real[k].length:
                     continue
                 curve = [a[offset] for a in full[k].curves]
-                reference = [*fields[:4], state.net, state.sums["neut_out"] / w, state.sums["neut_in"] / w]
-                assert all(equal(x, y) for x, y in zip(curve, reference, strict=True))
+                for lane in lanes:
+                    ref_rate = review_rate(rounds[k].get(lane, ()), t)
+                    assert equal(curve[lane], ref_rate or 0), (t, w, lane, curve[lane])
+                result["review_vs_rounds"] += len(lanes)
+                assert equal(curve[0], state.dps) and equal(curve[1], state.incoming)
+                assert equal(curve[NET], state.net)
                 assert equal(real[k].efficiency(offset - w + 1, offset).percent, state.efficiency)
                 assert real[k].neut_efficiency(offset - w + 1, offset) == state.neut_use
                 assert real[k].neut_efficiency(offset - w + 1, offset, incoming=True) == state.in_neut_use
-                result["live_vs_review"] += len(reference) + 3
+                result["live_vs_review"] += 6
         d = full[roles["火力角色"]].stats[0]
         hp = full[roles["后勤角色"]].stats[3]
         assert d.total == 20031 and hp.total == 13819
+        for stat in (hp, full[roles["承伤角色"]].stats[2]):
+            assert stat.total == 13819 and equal(stat.peak, 208) and equal(stat.mean, 13819 / 141)
         neut = full[roles["火力角色"]].stats[NEUT]
         in_neut = full[roles["承伤角色"]].stats[IN_NEUT]
         assert neut.total == in_neut.total and neut.peak == in_neut.peak
         assert neut.total == 3803 and full[roles["承伤角色"]].stats[NEUT].total == 0
+        for stat in (neut, in_neut):
+            assert equal(stat.peak, 654 / 24) and equal(stat.mean, (3803 - 620) / 130)
         windows[w] = {
             "peak_dps": round(d.peak, 6),
             "peak_rep_hp_s": round(hp.peak, 6),
@@ -232,9 +309,10 @@ def verify(sessions, raw, roles, out):
     assert (applied.actual, applied.possible, applied.attempts, applied.zeros) == (3803, 3924, 12, 0)
     assert equal(applied.percent, 100 * 3803 / 3924)
     tank_view = tank.select(window=10)
+    assert tank_view.damage_types == {PROJECTILE: 20031} and not fire_view.damage_types
     incoming = tank_view.in_neut_use
     assert (incoming.actual, incoming.possible, incoming.attempts, incoming.zeros) == (3803, 3924, 12, 0)
-    assert tank_view.stats[NET].total == -3803 and tank_view.stats[IN_NEUT].peak == 65.4
+    assert tank_view.stats[NET].total == -3803
     assert equal(incoming.percent, applied.percent)
     for series, view, kind, peer, hull in (
         (fire, fire_view, "neut_out", roles["承伤角色"], "Babaroga"),
@@ -256,7 +334,7 @@ def verify(sessions, raw, roles, out):
         (target,) = series.module_groups(view, {kind}, by_module=False)
         assert [g.use.efficiency for g in target.details()] == ["100.00%", "93.83%"]
     assert [v.efficiency for _, v in fire.neut_breakdown(fire_view, by_module=True)] == ["100.00%", "93.83%"]
-    assert fire.neut_count[-1] == 12 and fire_view.stats[NEUT].peak == 65.4
+    assert fire.neut_count[-1] == 12
     assert [(n, amount) for _, n, amount in fire.breakdown(fire_view, NEUT, by_module=True)] == [
         (6, 1962),
         (6, 1841),
@@ -282,6 +360,22 @@ def verify(sessions, raw, roles, out):
     assert equal(use.percent, 100 * 13819 / (66 * 416))
     assert real[roles["承伤角色"]].fight.end == timestamp("2026.12.19 17:16:10")
     assert real[roles["火力角色"]].select().curves[0][0] == 136.4
+
+    def csv_values(t):
+        a, b, c = (independent(raw[k], t, 1) for k in (attacker, defender, logi))
+        assert a[0] == b[1] and c[3] == b[2]
+        attempts = [n for at, k, n, _ in raw[logi] if at == t and k == "armor_out"]
+        yield from (a[0], b[1], c[3], b[2], len(attempts), attempts.count(0))
+        for w in WINDOWS:
+            a, b, c = (independent(raw[k], t, w) for k in (attacker, defender, logi))
+            yield from (a[0], b[1], live_rate(repairs, t, w), live_rate(incoming_repairs, t, w), c[4])
+        yield from neut_values[t, 1][::2]
+        for w in WINDOWS:
+            _, pct, _, in_pct = neut_values[t, w]
+            yield from (live_rate(neuts, t, w), pct, live_rate(incoming_neuts, t, w), in_pct)
+        for k, lane in ((logi, 3), (defender, 2), (attacker, NEUT), (defender, IN_NEUT)):
+            yield review_rate(rounds[k][lane], t)
+
     with (out / (PREFIX + "-逐秒.csv")).open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(
@@ -289,35 +383,19 @@ def verify(sessions, raw, roles, out):
             + [
                 f"{w}秒 {k}"
                 for w in WINDOWS
-                for k in ("输出 DPS", "承伤 DPS", "给修 HP/s", "收修 HP/s", "给修有效率 %")
+                for k in ("输出 DPS", "承伤 DPS", "监控上轮给修 HP/s", "监控上轮收修 HP/s", "给修有效率 %")
             ]
             + ["当秒毁电 GJ", "当秒被毁电 GJ"]
             + [
                 f"{w}秒 {k}"
                 for w in WINDOWS
-                for k in ("毁电 GJ/s", "毁电效率 %", "被毁电 GJ/s", "对方毁电效率 %")
+                for k in ("监控上轮毁电 GJ/s", "毁电效率 %", "监控上轮被毁电 GJ/s", "对方毁电效率 %")
             ]
+            + ["复盘给修 HP/s", "复盘收修 HP/s", "复盘毁电 GJ/s", "复盘被毁电 GJ/s"]
         )
         for t in range(START, END + 1):
-
-            def values(width, at=t):
-                a, b, c = (
-                    independent(raw[roles[n]], at, width) for n in ("火力角色", "承伤角色", "后勤角色")
-                )
-                assert a[0] == b[1] and c[3] == b[2]
-                return [round(v, 6) if v is not None else "" for v in (a[0], b[1], c[3], b[2], c[4])]
-
-            repairs = [n for at, k, n, _ in raw[roles["后勤角色"]] if at == t and k == "armor_out"]
             writer.writerow(
-                [
-                    utc(t, TIME_FMT),
-                    *values(1)[:4],
-                    len(repairs),
-                    repairs.count(0),
-                    *(x for w in WINDOWS for x in values(w)),
-                    *neut_values[t, 1][::2],
-                    *(round(x, 6) if x is not None else "" for w in WINDOWS for x in neut_values[t, w]),
-                ]
+                [utc(t, TIME_FMT), *(round(x, 6) if x is not None else "" for x in csv_values(t))]
             )
     give.write_csv(out / (PREFIX + "-给修.csv"), give.select(window=10))
     return {
@@ -344,6 +422,9 @@ def verify(sessions, raw, roles, out):
         "out_neut_gj": fire_view.stats[NEUT].total,
         "out_neut_gj_s": round(fire_view.stats[NEUT].mean, 6),
         "repairs": use.attempts,
+        "repair_rounds": len(repairs),
+        "repair_mean_hp_s": round(give.select().stats[3].mean, 6),
+        "neut_rounds": len(neuts),
         "zero_repairs": use.zeros,
         "actual_hp": use.actual,
         "reference_hp": use.possible,
@@ -430,7 +511,7 @@ def local_replay(sessions, roles, out):
             }[e.kind]
             rows.append(f"[ {utc(e.at, TIME_FMT)} ] (combat) {body}")
         text = "\n".join(rows) + "\n"
-        assert not any(key in text for key in safe)
+        assert not any(key in text for key, alias in safe.items() if key != alias)
         path.write_text(text, encoding="utf-8-sig")
         item = read_session(path)
         assert item.pilot == pilot

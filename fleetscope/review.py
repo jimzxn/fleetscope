@@ -244,11 +244,11 @@ class Review(QWidget):
         self.slider.setMinimumWidth(62)
         self.slider.setMaximumWidth(165)
         self.slider.setToolTip(
-            "和实时面板一样，取截至该秒的固定窗口。场初补零，缩放保留同场前文。1 秒为原始值。"
+            "平滑影响伤害、净电容和悬停时的窗口效率。收修、给修、毁电和被毁电始终按轮计算。"
         )
         self.slider.setAccessibleName("移动平均秒数")
         tools.addWidget(self.slider, 1)
-        self.window = Seconds("平滑秒数。只影响曲线和峰值，不改变总量或均值。", 1, 120, " 秒", 84)
+        self.window = Seconds(self.slider.toolTip(), 1, 120, " 秒", 84)
         self.window.setValue(self.smooth)
         tools.addWidget(self.window)
         self.same_window = button(
@@ -256,7 +256,7 @@ class Review(QWidget):
         )
         self.same_window.clicked.connect(lambda: self.set_smoothing(self.cfg.window))
         tools.addWidget(self.same_window)
-        self.raw = button("原始", tip="查看逐秒原始值", kind="flat", check=True)
+        self.raw = button("原始", tip="伤害和净电容按秒显示，遥修和毁电仍按轮计算", kind="flat", check=True)
         tools.addWidget(self.raw)
         graph.addLayout(tools)
         self.chart = TrendChart()
@@ -292,7 +292,7 @@ class Review(QWidget):
         self.details = button(
             " 区间明细", "log", "查看伤害分类、毁电、来源、目标、峰值和电子战事件", kind="accent"
         )
-        self.export = button(" CSV", "export", "导出选中区间的原始数值与平滑曲线")
+        self.export = button(" CSV", "export", "导出选中区间的原始数值与曲线，遥修和毁电速率按轮计算")
         limits.addWidget(self.details)
         limits.addWidget(self.export)
         graph.addLayout(limits)
@@ -326,6 +326,7 @@ class Review(QWidget):
         modes = ("class", "in_class", "rep_in_module", "rep_out_module", "cap_module", "module", "in_module")
         for metric, mode in zip(self.metrics, modes, strict=True):
             metric.more.clicked.connect(lambda checked=False, key=mode: self.breakdown(key))
+        self.metrics[1].types.clicked.connect(lambda: self.breakdown("in_type"))
         self.all_lines.clicked.connect(lambda: self.set_lines(ALL_LANES))
         self.pair.clicked.connect(lambda: self.set_lines((1, 2)))
         self.offense.clicked.connect(lambda: self.set_lines((0, NEUT)))

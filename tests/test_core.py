@@ -82,7 +82,8 @@ def test_demo_and_seek():
     demo = demo_replay()
     p = next(iter(demo.demo))
     s = snapshot(p, demo.at(p), demo.demo[p], demo.now, 10, live=False)
-    assert s.rep_out == 80.1 and s.efficiency == pytest.approx(100 / 3) and s.rep_in == 73.4
+    assert s.rep_out == 801 / 4 and s.efficiency == pytest.approx(100 / 3) and s.rep_in == 600 / 21
+    assert s.neut_in == 155 / 5
     assert s.repair_use.zeros == 2 and s.repair_use.possible == 3 * 801
     assert len([e for e in s.events if e.kind == "armor_out"]) == 3 and not s.alert
     assert s.last_ew.kind == "scram_in" and s.margin == pytest.approx(-19.4)
@@ -122,8 +123,9 @@ def test_windows(width):
     data = session(cases)
     assert snapshot("A", data, Pilot(), BASE + 2 * width - 2, width).efficiency == pytest.approx(18500 / 280)
     s = snapshot("A", data, Pilot(), BASE + 2 * width - 1, width)
-    assert s.rep_out == 180 / width and s.efficiency == pytest.approx(18000 / 280) and s.rep_in == 50 / width
-    assert s.series({"shield_out": 1}, 45, width)[-1] == s.rep_out
+    assert s.rep_out == 5 / width and s.efficiency == pytest.approx(18000 / 280) and s.rep_in is None
+    assert s.series({"shield_out": 1}, 45, width)[-1] is None
+    assert s.series({"armor_out": 1, "shield_out": 1}, 45, width)[-1] == s.rep_out
     assert snapshot("A", data, Pilot(), BASE + 2 * width - 1, width, cutoff=BASE + width + 1).efficiency == 0
     assert snapshot("A", data, Pilot(), BASE + 3 * width, width).rep_out == 0
     assert not snapshot("A", data, Pilot(), BASE + 200, width).enabled
@@ -160,7 +162,8 @@ def test_cap_apply_and_alert_scope():
 def test_out_of_order_and_unreadable():
     data = session([(100, "armor_out", 100), (70, "armor_out", 100), (70, "armor_out", 100)])
     assert [e.at for e in data.events] == [BASE + 70, BASE + 70, BASE + 100]
-    assert snapshot("A", data, Pilot(), BASE + 70, 10).rep_out == 20
+    assert snapshot("A", data, Pilot(), BASE + 70, 10).rep_out is None
+    assert snapshot("A", data, Pilot(), BASE + 100, 10).rep_out == 200 / 30
     data.error = "读取错误"
     assert not snapshot("A", data, Pilot(), BASE + 100, 10).enabled
     data.trim(BASE + 1000)

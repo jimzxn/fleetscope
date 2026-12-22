@@ -22,12 +22,14 @@ from PySide6.QtWidgets import (
 
 from .battles import Battle, interval_text
 from .damage import damage_peers, group_damage
+from .damage_types import damage_profile, profile_label
 from .dialogs import standard
 from .efficiency import ModuleUse
 from .events import CAP_WEIGHTS, DIRECTIONS, EW_KINDS, REPAIRS_IN, REPAIRS_OUT, utc
 from .inspector import Combo
 from .modules import CAP_MODULES, EFFECTS, EW_MODULES, ModuleGroup
 from .neutralizers import IN_NEUT_HINT, NEUT_HINT
+from .rounds import ROUND_KINDS, mean_rate
 from .style import (
     AA,
     AMBER,
@@ -53,13 +55,13 @@ from .style import (
     pen,
     rate,
     tone,
+    total_text,
 )
 from .trend_chart import PALETTE, WEAPON_COLORS, DamageChart, clock
-from .trends import CAP_LANES, IN_NEUT, NAMES, NET, NEUT, UNITS, Interval, Series
+from .trends import CAP_LANES, IN_NEUT, NAMES, NET, NEUT, ROUND_LANES, UNITS, Interval, Series
+from .type_chart import TYPE_ACTIONS, TYPE_COLORS, TYPE_HINT, TypeButton, TypeChart, profile_color
 
-
-def total_text(value: float) -> str:
-    return f"{value:,.1f}".removesuffix(".0").replace("-", "−")
+ROUND_HINT = "同轮实际量除以到下一轮开始的秒数。末轮只计总量和次数，未见完整轮时速率留空。"
 
 
 class BattleRows(QStyledItemDelegate):
@@ -140,6 +142,7 @@ class Metric(QAbstractButton):
             f"background:#162433; color:{PALETTE[lane]};}}"
             "QPushButton:hover, QPushButton:focus {background:#24394b; border-color:#638199;}"
         )
+        self.types = TypeButton(self) if lane == 1 else None
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -147,6 +150,9 @@ class Metric(QAbstractButton):
         self.more.setText(("分类" if self.lane < 2 else "模块") if small else self.full_label)
         self.more.setFixedWidth(36 if small else 58)
         self.more.move(self.width() - self.more.width() - (12 if self.width() >= 145 else 7), 7)
+        if self.types:
+            x = 13 if self.width() >= 145 else 7
+            self.types.setGeometry(x, 68, self.width() - 2 * x, 19)
 
     def sizeHint(self):
         return QSize(130, 92)
@@ -154,17 +160,27 @@ class Metric(QAbstractButton):
     def assign(self, series: Series, view: Interval):
         v = self.value = view.stats[self.lane]
         unit = " GJ" if self.lane in CAP_LANES else " HP"
-        tip = (
-            f"{NAMES[self.lane]}   {total_text(v.total)}{unit}\n"
-            f"区间平均   {fmt(v.mean)} {UNITS[self.lane]}\n"
-            f"{view.window} 秒平滑峰值   {fmt(v.peak)} {UNITS[self.lane]}   "
-            f"{utc(series.fight.start + v.peak_offset)} UTC\n"
-        )
+        tip = f"{NAMES[self.lane]}   {total_text(v.total)}{unit}\n"
+        if self.lane in ROUND_LANES:
+            tip += f"轮均   {fmt(v.mean, digits=2)} {UNITS[self.lane]}   ·   覆盖 {v.covered} 秒\n"
+            tip += ROUND_HINT + "\n"
+            peak = "轮均峰值"
+        else:
+            tip += f"区间平均   {fmt(v.mean)} {UNITS[self.lane]}\n"
+            peak = f"{view.window} 秒平滑峰值"
+        if v.covered:
+            tip += (
+                f"{peak}   {fmt(v.peak, digits=2)} {UNITS[self.lane]}   "
+                f"{utc(series.fight.start + v.peak_offset)} UTC\n"
+            )
         if self.lane in (0, 1) and v.total:
             totals = series.damage_totals(view.start, view.end, incoming=self.lane == 1)
             for name, hp in sorted(totals.items(), key=lambda pair: -pair[1]):
                 if hp > 0:
                     tip += f"{name}   {total_text(hp)} HP   ·   {100 * hp / v.total:.1f}%\n"
+        if self.types:
+            self.types.assign(view.damage_types, view.duration)
+            tip += "点击底部直方图查看伤害类型。\n"
         if self.lane == NET:
             tip += "只含传入与主动吸回，扣除被吸与受中和。峰值按绝对值选取。\n"
         if self.lane == NEUT:
@@ -198,7 +214,7 @@ class Metric(QAbstractButton):
             p.drawRoundedRect(r, 7, 7)
             x = 13 if r.width() >= 143 else 7
             inner = self.width() - 2 * x
-            title = NAMES[self.lane] + "均值"
+            title = NAMES[self.lane] + ("轮均" if self.lane in ROUND_LANES else "均值")
             available = self.more.x() - x - 3
             drawtext(
                 p,
@@ -208,7 +224,7 @@ class Metric(QAbstractButton):
                 12,
                 True,
             )
-            number = rate(self.value.mean)
+            number = rate(self.value.mean, 2 if self.lane in ROUND_LANES else 1)
             if self.lane == NET and self.value.mean > 0.05:
                 number = "+" + number
             px = 25 if inner >= 145 else 22 if inner >= 122 else 19
@@ -217,7 +233,7 @@ class Metric(QAbstractButton):
                 if p.fontMetrics().horizontalAdvance(number) <= inner - 36:
                     break
                 px -= 1
-            compact = self.efficiency != "—"
+            compact = self.efficiency != "—" or self.types is not None
             y = 49 if compact else 60
             drawtext(
                 p,
@@ -238,7 +254,7 @@ class Metric(QAbstractButton):
             drawtext(
                 p, QRectF(x + 28, y, inner - 28, 21), amount, WHITE if active else DIM, 13, True, RIGHT, NUM
             )
-            if compact:
+            if self.efficiency != "—":
                 drawtext(p, QRectF(x, 67, inner, 19), "估算效率" if inner >= 110 else "效率", MUTED, 11)
                 drawtext(p, QRectF(x, 67, inner, 19), self.efficiency, c, 12, True, RIGHT)
         finally:
@@ -447,7 +463,11 @@ class DamagePeers(PeerDialog):
             pilot: [e for e in events if first <= e.at <= last] for pilot, events in members.items()
         }
         title = "承伤来源" if incoming else "输出目标"
-        self.color = PALETTE[int(incoming)]
+        part = by == "element"
+        self.color = TYPE_COLORS[name] if part else PALETTE[int(incoming)]
+        hint = "按角色与舰型分别汇总，占比以当前分类伤害为准。日志未提供舰型的记录单列。"
+        if part:
+            hint = "只计入该柱的 HP，合计已含估算部分。一次混合命中可能关联多个属性，命中数不能跨柱相加。"
         self.setup(
             title + "明细",
             name,
@@ -456,17 +476,18 @@ class DamagePeers(PeerDialog):
             members,
             alias,
             "承伤角色" if incoming else "输出角色",
-            "按角色与舰型分别汇总，占比以当前分类伤害为准。日志未提供舰型的记录单列。",
-            "返回分类",
-            accent=WEAPON_COLORS.get(name),
+            hint,
+            "返回直方图" if part else "返回分类",
+            accent=profile_color(name) if by == "type" else WEAPON_COLORS.get(name),
         )
         self.grid.setColumnCount(7)
         who = ["攻击者", "攻击者舰型"] if incoming else ["目标角色", "目标舰型"]
-        self.grid.setHorizontalHeaderLabels([*who, "命中", "未命中", "伤害 HP", "均值 DPS", "分类占比"])
+        fields = ["关联命中", "其中估算 HP", "合计 HP"] if part else ["命中", "未命中", "伤害 HP"]
+        self.grid.setHorizontalHeaderLabels([*who, *fields, "均值 DPS", "柱内占比" if part else "分类占比"])
         header = self.grid.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for i, width in enumerate((62, 72, 105, 90, 146), 2):
+        for i, width in enumerate((78, 104, 105, 90, 130) if part else (62, 72, 105, 90, 146), 2):
             self.grid.setColumnWidth(i, width)
         self.update_rows()
 
@@ -477,8 +498,14 @@ class DamagePeers(PeerDialog):
         total = sum(g.total for g in rows)
         hits = sum(g.hits for g in rows)
         misses = sum(g.misses for g in rows)
+        estimated = sum(g.estimated for g in rows)
+        detail = (
+            f"含估算 {total_text(estimated)} HP   ·   关联命中 {hits:,}"
+            if self.by == "element"
+            else f"命中 {hits:,}   未命中 {misses:,}"
+        )
         self.info.setText(
-            f"{total_text(total)} HP   ·   {fmt(total / self.duration)} DPS   ·   命中 {hits:,}   未命中 {misses:,}"
+            f"{total_text(total)} HP   ·   {fmt(total / self.duration)} DPS   ·   {detail}"
             if rows
             else "此角色在选区内没有该分类的记录"
         )
@@ -488,7 +515,7 @@ class DamagePeers(PeerDialog):
                 g.name,
                 g.hull or "未记录",
                 f"{g.hits:,}",
-                f"{g.misses:,}",
+                total_text(g.estimated) if self.by == "element" else f"{g.misses:,}",
                 total_text(g.total),
                 fmt(g.total / self.duration),
                 g.share(total),
@@ -523,13 +550,14 @@ def reference_text(use):
 class ModulePeers(PeerDialog):
     """Swap a module row to its ships, or a counterpart row to its modules."""
 
-    def __init__(self, group: ModuleGroup, first, last, parent, alias=str, *, net=False):
+    def __init__(self, group: ModuleGroup, first, last, parent, alias=str, *, net=False, live=False):
         super().__init__(parent)
         self.group = group
         self.net = net
         kind = group.first.kind
         self.incoming = kind.endswith("_in")
         self.ewar = kind in EW_MODULES
+        self.by_round = kind in ROUND_KINDS and not net
         self.unit = "HP" if kind in REPAIRS_IN | REPAIRS_OUT else "GJ"
         self.name = group.name
         if self.ewar:
@@ -545,6 +573,8 @@ class ModulePeers(PeerDialog):
                 if net
                 else efficiency_hint(kind)
             )
+            if self.by_round:
+                hint = ("轮均取最近完成的一轮。次数、实际量与效率按窗口统计。" if live else ROUND_HINT) + hint
         if group.by_module:
             who = "来源" if self.incoming else "目标"
             headers = [who + "角色", who + "舰型"]
@@ -573,7 +603,7 @@ class ModulePeers(PeerDialog):
                 "次数",
                 "零量",
                 "实际 " + self.unit,
-                "均值 " + self.unit + "/s",
+                ("轮均 " if self.by_round else "均值 ") + self.unit + "/s",
                 "基准 " + self.unit,
                 "估算效率",
             ]
@@ -598,8 +628,13 @@ class ModulePeers(PeerDialog):
         elif self.net:
             summary = f"净变化 {total_text(sum(row.net for row in rows))} GJ   ·   {use.attempts:,} 次"
         else:
+            speed = (
+                mean_rate(s for row in rows for p in row.parts for s in p.spans)
+                if self.by_round
+                else use.actual / self.duration
+            )
             summary = (
-                f"{total_text(use.actual)} {self.unit}   ·   {fmt(use.actual / self.duration)} {self.unit}/s"
+                f"{total_text(use.actual)} {self.unit}   ·   {fmt(speed, digits=2)} {self.unit}/s"
                 f"   ·   {use.attempts:,} 次，含 {use.zeros:,} 次零量   ·   估算效率 {use.efficiency}"
             )
         self.info.setText(summary)
@@ -621,7 +656,9 @@ class ModulePeers(PeerDialog):
                         f"{u.attempts:,}",
                         f"{u.zeros:,}",
                         total_text(u.actual),
-                        fmt(u.actual / self.duration),
+                        fmt(row.rate(self.duration), digits=2)
+                        if self.by_round
+                        else fmt(u.actual / self.duration),
                         reference_text(u),
                         u.efficiency,
                     ]
@@ -655,6 +692,7 @@ class Breakdown(QDialog):
         ("输出武器", "weapon"),
         ("命中质量", "quality"),
         ("承伤分类", "in_class"),
+        ("承伤类型", "in_type"),
         ("承伤武器", "in_weapon"),
         ("承伤命中质量", "in_quality"),
         ("毁电目标", NEUT),
@@ -666,7 +704,7 @@ class Breakdown(QDialog):
         ("电容模块", "cap_module"),
         ("电子战模块", "ew_module"),
     )
-    GROUPS = {"class": "武器类别", "weapon": "武器或弹药", "quality": "命中质量"}
+    GROUPS = {"class": "武器类别", "weapon": "武器或弹药", "quality": "命中质量", "type": "命中属性与比例"}
     MODULE_MODES = {
         NEUT: "module",
         IN_NEUT: "in_module",
@@ -710,6 +748,9 @@ class Breakdown(QDialog):
         self.flip = button("按模块", kind="accent")
         self.flip.clicked.connect(self.flip_group)
         row.addWidget(self.flip)
+        self.switch_type = button("伤害类型", kind="accent")
+        self.switch_type.clicked.connect(self.toggle_type)
+        row.addWidget(self.switch_type)
         self.info = label("", MUTED, 13)
         self.info.setWordWrap(True)
         row.addWidget(self.info, 1)
@@ -720,6 +761,11 @@ class Breakdown(QDialog):
         self.grid = detail_grid()
         self.grid.cellDoubleClicked.connect(self.event_selected)
         root.addWidget(self.grid, 1)
+        self.type_chart = TypeChart()
+        self.type_chart.element_clicked.connect(self.show_element)
+        self.type_chart.setFixedHeight(166)
+        self.type_chart.assign(view.damage_types, view.duration)
+        root.addWidget(self.type_chart)
         self.mix = None
         root.addWidget(line())
         bottom = QHBoxLayout()
@@ -756,11 +802,18 @@ class Breakdown(QDialog):
 
     def update_rows(self):
         mode = self.combo.currentData()
+        self.switch_type.setVisible(mode in (1, "in_class", "in_weapon", "in_quality", "in_type"))
+        self.switch_type.setText("武器分类" if mode == "in_type" else "伤害类型")
+        self.type_chart.setVisible(mode in (1, "in_type", "in_weapon"))
         self.grid.clearContents()
         self.peak.setVisible(mode not in ("events", "ew_module", "cap_module"))
         self.peak.setText(" 定位峰值")
-        self.peak.setToolTip(f"定位选区内的 {self.view.window} 秒平滑峰值")
         self.lane = next((k for k, value in self.MODULE_MODES.items() if value == mode), mode)
+        self.peak.setToolTip(
+            "定位选区内的轮均峰值"
+            if self.lane in ROUND_LANES
+            else f"定位选区内的 {self.view.window} 秒平滑峰值"
+        )
         self.net_only = mode == NET
         self.cap_filter.setVisible(mode == "cap_module")
         if mode != "cap_module":
@@ -810,6 +863,12 @@ class Breakdown(QDialog):
                     cell.setForeground(QColor(AMBER if self.lane == "events" else PALETTE[self.lane]))
                 if self.group_by == "class" and j in (0, 5):
                     cell.setForeground(QColor(WEAPON_COLORS[row[0]]))
+                if self.group_by == "type" and j in (0, 5):
+                    cell.setForeground(QColor(profile_color(row[0])))
+                if mode == "in_weapon" and not j:
+                    cell.setToolTip(
+                        f"{txt}\n命中属性与比例    {profile_label(damage_profile(txt))}\n{TYPE_HINT}"
+                    )
                 if grouped and j == 5 and self.view.stats[self.lane].total:
                     cell.setData(Qt.ItemDataRole.UserRole, self.shares[i])
                 if self.module_groups and self.lane != "events" and not self.net_only:
@@ -821,6 +880,21 @@ class Breakdown(QDialog):
                         cell.setData(Qt.ItemDataRole.UserRole, use.percent / 100)
                 self.grid.setItem(i, j, cell)
         self.grid.scrollToTop()
+        # The table must still fit above either chart when the user shrinks
+        # the dialog. Leave room for a wrapped note at the narrowest width.
+        minimum = self.layout().minimumHeightForWidth(self.minimumWidth())
+        self.setMinimumHeight(max(370, minimum + 8))
+        if not self.type_chart.isHidden() or (self.mix and not self.mix.isHidden()):
+            header = self.grid.horizontalHeader().height()
+            row_height = self.grid.verticalHeader().defaultSectionSize()
+            height = minimum - self.grid.minimumHeight() + header + row_height * min(8, len(rows)) + 12
+            height = min(height, self.screen().availableGeometry().height() - 60)
+            if height > self.height():
+                self.resize(self.width(), height)
+
+    def toggle_type(self):
+        mode = "in_class" if self.combo.currentData() == "in_type" else "in_type"
+        self.combo.setCurrentIndex(self.combo.findData(mode))
 
     def flip_group(self):
         if self.cap_kind:
@@ -841,7 +915,8 @@ class Breakdown(QDialog):
         groups = group_damage(self.series.between(self.view), mode, incoming=incoming)
         quality = mode == "quality"
         counts = ["记录数", "次数占比"] if quality else ["命中", "未命中"]
-        self.headers([self.GROUPS[mode], *counts, "伤害 HP", "均值 DPS", "伤害占比"], (70, 80, 100, 90, 162))
+        widths = (58, 71, 94, 82, 135) if mode == "type" else (70, 80, 100, 90, 162)
+        self.headers([self.GROUPS[mode], *counts, "伤害 HP", "均值 DPS", "伤害占比"], widths)
         hits = sum(g.hits for g in groups)
         misses = sum(g.misses for g in groups)
         self.info.setText(
@@ -853,6 +928,8 @@ class Breakdown(QDialog):
         self.peak.setEnabled(bool(v.peak))
         hint = "双击表格行查看攻击者、舰型和伤害。" if incoming else "双击表格行查看目标、舰型和伤害。"
         self.note.setText(hint + "均值包含空白秒，未命中只计次数。")
+        if mode == "type":
+            self.note.setText(TYPE_ACTIONS + TYPE_HINT)
         if mode == "class" and v.total:
             if self.mix and self.mix.incoming != incoming:
                 self.layout().removeWidget(self.mix)
@@ -862,12 +939,6 @@ class Breakdown(QDialog):
                 self.mix = DamageChart(self.series, self.view, incoming=incoming)
                 self.mix.located.connect(self.jump_to)
                 self.layout().insertWidget(self.layout().indexOf(self.grid) + 1, self.mix)
-                height = min(
-                    235 + self.mix.height() + 36 * len(groups),
-                    self.screen().availableGeometry().height() - 60,
-                )
-                if height > self.height():
-                    self.resize(self.width(), height)
             self.mix.show()
             self.note.setText(hint + "曲线沿用主图平滑窗口，双击曲线可定位时间。")
         self.shares = [g.total / v.total for g in groups] if v.total else []
@@ -891,7 +962,9 @@ class Breakdown(QDialog):
             kinds = {self.cap_kind}
         elif self.net_only:
             kinds = CAP_WEIGHTS.keys()
-        groups = self.module_groups = self.series.module_groups(self.view, kinds, by_module=self.by_module)
+        groups = self.module_groups = self.series.module_groups(
+            self.view, kinds, by_module=self.by_module, include_covered=not self.net_only
+        )
         if lane == "events":
             self.headers(["模块", "事件", "次数"], (180, 100))
             self.info.setText(f"个人电子战事件 {sum(row.use.attempts for row in groups):,} 次")
@@ -909,6 +982,7 @@ class Breakdown(QDialog):
                 for g in groups
             ]
         unit = "GJ" if lane in CAP_LANES else "HP"
+        by_round = set(kinds) <= ROUND_KINDS
         neut = lane in (NEUT, IN_NEUT) or self.cap_kind in ("neut_in", "neut_out")
         show_kind = self.by_module and not neut and not self.cap_kind
         incoming = lane in (IN_NEUT, 2) or self.cap_kind and self.cap_kind.endswith("_in")
@@ -922,14 +996,14 @@ class Breakdown(QDialog):
             *(["效果"] if show_kind else []),
             "记录数",
             f"实际 {unit}",
-            f"均值 {unit}/s",
+            ("轮均 " if by_round else "均值 ") + unit + "/s",
             f"基准 {unit}",
             "毁电效率" if neut else "估算效率",
         ]
         self.headers(heads, (*([82] if show_kind else []), 64, 85, 92, 85, 145))
         if lane == NET and not self.cap_kind:
             self.info.setText("选择一种效果可查看该方向的合计和效率。")
-            hint = "对外传电与毁电单列，不计入本船净电容。"
+            hint = "毁电和被毁电按轮计算，其他效果按选区秒数计算。"
         else:
             use = ModuleUse.combine(g.use for g in groups)
             title = EFFECTS[self.cap_kind] if self.cap_kind else NAMES[lane]
@@ -948,14 +1022,14 @@ class Breakdown(QDialog):
             if self.by_module
             else "双击对象查看各模块的实际量和效率。"
         )
-        self.note.setText(action + hint)
+        self.note.setText(action + (ROUND_HINT if by_round else hint))
         return [
             (
                 g.name,
                 *([EFFECTS[g.first.kind]] if show_kind else []),
                 f"{g.use.attempts:,}",
                 total_text(g.use.actual),
-                fmt(g.use.actual / self.view.duration),
+                fmt(g.rate(self.view.duration), digits=2 if g.first.kind in ROUND_KINDS else 1),
                 reference_text(g.use),
                 g.use.efficiency,
             )
@@ -1016,12 +1090,21 @@ class Breakdown(QDialog):
                 getattr(self.parent(), "alias", str),
                 net=self.net_only,
             )
+        return self.damage_dialog(self.group_by, self.grid.item(row, 0).text())
+
+    def show_element(self, name):
+        dialog = self.damage_dialog("element", name)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def damage_dialog(self, by, name):
+        base = self.series.fight.start
         return DamagePeers(
             self.series.members,
             base + self.view.start,
             base + self.view.end,
-            self.group_by,
-            self.grid.item(row, 0).text(),
+            by,
+            name,
             self.lane == 1,
             self,
             getattr(self.parent(), "alias", str),

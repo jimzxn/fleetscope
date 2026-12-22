@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from .efficiency import ModuleIndex, ModulePeaks, ModuleUse, module_key, normalized_module
 from .events import CAP_LABELS, CAP_WEIGHTS, DIRECTIONS, ELECTRONIC, EW_KINDS, REPAIRS_IN, REPAIRS_OUT, Event
+from .rounds import ROUND_KINDS, Span, clipped, completed, mean_rate, rounds
 
 if TYPE_CHECKING:
     from .engine import Snapshot
@@ -37,6 +38,7 @@ class ModulePart:
     peer: str
     hull: str
     use: ModuleUse
+    spans: tuple[Span, ...] = ()
 
     @property
     def module_id(self):
@@ -65,6 +67,11 @@ class ModuleGroup:
     def net(self):
         return sum(p.use.actual * CAP_WEIGHTS.get(p.kind, 0) for p in self.parts)
 
+    def rate(self, duration: int) -> float | None:
+        if self.first.kind in ROUND_KINDS:
+            return mean_rate(s for p in self.parts for s in p.spans)
+        return self.use.actual / duration
+
     def details(self, owner: str | None = None) -> list[ModuleGroup]:
         parts = (p for p in self.parts if owner is None or owner == p.owner)
         return group_parts(parts, by_module=not self.by_module)
@@ -89,6 +96,7 @@ class ModuleTrack:
     owner: str
     event: Event
     index: ModuleIndex
+    spans: tuple[Span, ...] = ()
 
 
 class ModuleBook:
@@ -97,13 +105,24 @@ class ModuleBook:
     def __init__(self):
         self.tracks: dict[str, dict[tuple, ModuleTrack]] = defaultdict(dict)
 
-    def add(self, owner: str, event: Event, peaks: ModulePeaks):
+    def add(self, owner: str, event: Event, peaks: ModulePeaks, leg=0):
         key = module_key(event)
         tracks = self.tracks[event.kind]
-        ident = owner, peaks, key[1], event.peer, event.hull
+        ident = owner, peaks, key[1], event.peer, event.hull, leg
         if ident not in tracks:
             tracks[ident] = ModuleTrack(owner, event, ModuleIndex(peaks, key))
         tracks[ident].index.add(event)
+
+    def build_rounds(self):
+        """Close each round only once, after the full battle has been indexed."""
+        for kind, tracks in self.tracks.items():
+            if kind not in ROUND_KINDS:
+                continue
+            for track in tracks.values():
+                index = track.index
+                points = ((at, index.amounts[i + 1] - index.amounts[i]) for i, at in enumerate(index.times))
+                track.spans = completed(rounds(points))
+                yield kind, track.spans
 
     def measures(self, kinds, first: int, last: int):
         for kind in sorted(kinds):
@@ -114,11 +133,29 @@ class ModuleBook:
                     if use.attempts:
                         yield track, use
 
-    def groups(self, kinds, first: int, last: int, *, by_module=True) -> list[ModuleGroup]:
+    def groups(
+        self,
+        kinds,
+        first: int,
+        last: int,
+        *,
+        by_module=True,
+        include_covered=False,
+        sample: Snapshot | None = None,
+    ) -> list[ModuleGroup]:
         parts = []
-        for track, use in self.measures(kinds, first, last):
-            e = track.event
-            parts.append(ModulePart(track.owner, e.kind, e.module.strip(), e.peer, e.hull, use))
+        for kind in sorted(kinds):
+            for track in self.tracks.get(kind, {}).values():
+                e = track.event
+                use = track.index.measure(first, last)
+                spans = clipped(track.spans, first, last)
+                if sample and kind in ROUND_KINDS:
+                    # Every live rate refers to the same instant, even if the
+                    # underlying modules have different activation periods.
+                    rate = sample.round_rate(e)
+                    spans = (Span(last, last + 1, rate),) if rate is not None else ()
+                if use.attempts or (include_covered and spans):
+                    parts.append(ModulePart(track.owner, kind, e.module.strip(), e.peer, e.hull, use, spans))
         return group_parts(parts, by_module=by_module)
 
 
@@ -128,9 +165,9 @@ def snapshot_group(sample: Snapshot, kind: str, module: str, width: int) -> Modu
         return None
     book = ModuleBook()
     normalized = normalized_module(module)
-    source = sample.history(width) if kind in EW_MODULES else sample.events
+    source = sample.history(width) if kind in EW_MODULES else sample.module_events()
     for event in source:
         if event.kind == kind and normalized_module(event.module) == normalized:
             book.add(sample.pilot, event, sample.session.peaks_for(kind))
-    groups = book.groups({kind}, sample.now - width + 1, sample.now)
+    groups = book.groups({kind}, sample.now - width + 1, sample.now, sample=sample, include_covered=True)
     return groups[0] if groups else None

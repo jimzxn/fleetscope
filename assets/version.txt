@@ -1,12 +1,12 @@
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(1,4,0,0), prodvers=(1,4,0,0), mask=0x3f, flags=0x0,
+  ffi=FixedFileInfo(filevers=(2,0,0,4), prodvers=(2,0,0,4), mask=0x3f, flags=0x0,
                     OS=0x40004, fileType=0x1, subtype=0x0, date=(0,0)),
   kids=[StringFileInfo([StringTable('080404B0', [
       StringStruct('FileDescription', 'FleetScope 舰队战斗监控'),
-      StringStruct('FileVersion', '1.4.0'),
+      StringStruct('FileVersion', '2.0.0b4'),
       StringStruct('InternalName', 'FleetScope'),
       StringStruct('OriginalFilename', 'FleetScope.exe'),
       StringStruct('ProductName', 'FleetScope'),
-      StringStruct('ProductVersion', '1.4.0')
+      StringStruct('ProductVersion', '2.0.0b4')
   ])]), VarFileInfo([VarStruct('Translation', [2052, 1200])])]
 )

@@ -188,12 +188,12 @@ def test_buffer_joins_mirrors_one_for_one_without_delaying_alerts():
     a = fleet.sessions["A"]
     assert a.combat == 2 and snapshot("A", a, Pilot(), T, 5).alert == "受电子战"
     tick(0.05, change("B", inc))
-    assert snapshot("A", a, Pilot(), T, 5).rep_out == 416 / 5
+    assert snapshot("A", a, Pilot(), T, 5).sums["armor_out"] == 416
     tick(0.15, change("B", inc))
     assert (
-        snapshot("A", a, Pilot(), T, 5).rep_out
-        == snapshot("B", fleet.sessions["B"], Pilot(), T, 5).rep_in
-        == 832 / 5
+        snapshot("A", a, Pilot(), T, 5).sums["armor_out"]
+        == snapshot("B", fleet.sessions["B"], Pilot(), T, 5).sums["armor_in"]
+        == 832
     )
     assert a.combat == 4 and buf.pairs == 2 and not buf.waiting
     assert a.last_file_delay == pytest.approx(0.01, abs=1e-6)

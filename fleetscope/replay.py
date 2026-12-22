@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .engine import AT, Session
-from .events import LOG_LINE, TIME_FMT, Event, parse_header, parse_record, parse_transit, timestamp, utc
+from .engine import Session
+from .events import LOG_LINE, TIME_FMT, Event, parse_header, parse_record, timestamp, utc
 from .profiles import Fit, Pilot, RepGroup
 from .reader import HEADER_SIZE, MAX_LINE, open_log
 
@@ -86,15 +86,8 @@ def read_session(path: Path, cancel: Callable[[], bool] = lambda: False) -> Sess
                 continue
             if r := parse_record(line):
                 session.append(r)
-                if r.channel == "None" and r.at >= header.start - 5:
-                    count = bisect_right(session.events, r.at, key=AT) - bisect_left(
-                        session.events, r.at, key=AT
-                    )
-                    if movement := parse_transit(line, r, count):
-                        session.navigation.append(movement)
             elif line.startswith(b"[ ") and b"(combat)" in line:
                 session.issues["损坏战斗行"] += 1
-    session.navigation.sort(key=lambda m: (m.at, m.before))
     return session
 
 
@@ -277,6 +270,13 @@ def demo_replay() -> Replay:
     armor = "Large Remote Armor Repairer II"
     shield = "Large Remote Shield Booster II"
     cap = "Large Remote Capacitor Transmitter II"
+    attackers = (
+        ("Echo Arc[DSK](Zealot)", "Heavy Beam Laser II"),
+        ("Ion Lance[DSK](Curse)", "Hammerhead II"),
+        ("Silver Wake[DSK](Eagle)", "250mm Railgun II"),
+        ("Ember Ray[DSK](Stabber)", "Warrior II"),
+        ("Red Shift[DSK](Hurricane)", "425mm AutoCannon II"),
+    )
 
     for i in range(3):
         add(i, -40, "Session ready", "hint")
@@ -325,10 +325,11 @@ def demo_replay() -> Replay:
             add(2, t, f"{120 + (t * 23) % 99} to Red Shift[DSK](Hurricane) - Warrior II - Hits")
         for i in range(3):
             if (t + i) % (i + 2) == 0:
+                attacker, incoming = attackers[(t // (i + 2) + i * 2) % len(attackers)]
                 add(
                     i,
                     t,
-                    f"{300 + (t * 157 + i * 53) % 910} from Echo Arc[DSK](Muninn) - Heavy Assault Missile - Hits",
+                    f"{300 + (t * 157 + i * 53) % 910} from {attacker} - {incoming} - Hits",
                 )
         if t % 24 == 17:
             add(0, t, "Warp scramble attempt from Ion Lance to you!")

@@ -8,7 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 
 from . import VERSION
 from .damage import CLASS_FIELDS, IN_CLASS_FIELDS
@@ -150,6 +151,33 @@ def run(app, destination: Path | None, *, offline_entry=False) -> int:
             assert peers.grid.rowCount() == 3 and peers.grid.horizontalHeaderItem(0).text() == "攻击者"
             capture(peers, "incoming-ships")
             data["incoming_sources"] = peers.grid.rowCount()
+            peers.close()
+            dlg.switch_type.click()
+            assert dlg.combo.currentData() == "in_type" and dlg.type_chart.isVisible()
+            assert dlg.type_chart.amounts.total() == stats[1] and dlg.type_chart.amounts["爆炸"] == 38517
+            assert v.metrics[1].types.profiles == v.view.damage_types
+            data["incoming_types_hp"] = dict(dlg.type_chart.amounts)
+            capture(dlg, "incoming-types")
+            chart = dlg.type_chart
+            assert chart.amounts["热能"] == 9307.8 and chart.estimated["热能"] == 5034.8
+            data["estimated_hp"] = dict(chart.estimated)
+            left, step = chart.slots()
+            pos = QPointF(left + step * 1.5, chart.height() - 32)
+            # Exercise the Qt handlers without touching the desktop pointer.
+            move = QMouseEvent(
+                QEvent.Type.MouseMove,
+                pos,
+                chart.mapToGlobal(pos),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            app.sendEvent(chart, move)
+            assert chart.hover == 1
+            peers = dlg.damage_dialog("element", "热能")
+            invisible(peers)
+            assert peers.grid.rowCount() == 3 and "含估算 5,034.8 HP" in peers.info.text()
+            capture(peers, "incoming-thermal")
             peers.close()
             dlg.close()
             v.series.write_csv(root / "snapshot.csv", v.view)

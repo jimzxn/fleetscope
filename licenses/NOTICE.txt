@@ -1,9 +1,14 @@
-FleetScope 1.4.0
+FleetScope 2.0.0b4
 Independent local log reader. No endorsement by or affiliation with CCP Games.
 EVE Online is a trademark of CCP hf. The UI mark and graphics are original.
 No customer Gamelogs or game assets are bundled.
 
+Network rooms are optional. The public beta uses n0's public development
+relays to connect consenting peers. Offline replay never starts a room.
+
 The Windows runtime includes dynamically loaded components:
+- iroh 1.2.0, N0, INC., under the MIT license. See LICENSE.iroh-MIT.txt.
+  https://pypi.org/project/iroh/1.2.0/
 - Python 3.12.13, Python Software Foundation. See LICENSE.Python.txt.
   https://www.python.org/downloads/release/python-31213/
 - Qt 6.10.3, PySide6 Essentials 6.10.3 and Shiboken6 6.10.3,

@@ -1,14 +1,44 @@
-# FleetScope 1.4.0 · EVE 多角色战斗监控与复盘
+# FleetScope 2.0.0b4 · EVE 多角色战斗监控与复盘
 
 FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以用中文界面同时看多个角色的输出、承伤、遥修和电容变化，也可以离线复盘一场交火。
 
+## 2.0 公网联机测试版
+
+**Beta 4** 本机和联机窗口可分别点 **收起**。横条默认并排显示各角色的承伤 DPS，点指标名可换成输出、收修、净电等指标。点 **竖表** 可看多列。点 **监视列** 或右键表头选择要看的列，按住列名左右拖动可调整顺序。两个窗口分别保存显示偏好。收起和隐藏列不会停止共享。
+
+![四个模拟角色的联机承伤横条](docs/验证数据/2.0.0b4-联机承伤横条.png)
+
+[同一组角色的承伤竖表](docs/验证数据/2.0.0b4-联机承伤竖表.png) · [选择监视列和收起窗口](docs/上手指南.md#选择监视列和收起窗口)
+
+**Beta 3** 修复了重复启动时提示框一直占用程序目录的问题。监控和离线复盘默认共用配置。再次打开任一入口会唤起已有窗口，最小化的窗口会恢复，第二个进程随即退出。当前模式和日志保持不变。升级前请先关闭旧版窗口和提示框。
+
+**Beta 2** 修复了成员直连正常、角色却因系统钟差显示延迟或离线的问题。改用本机单调时钟判断更新间隔，异步合计各成员的最新结果。3 秒未更新标黄，满 10 秒暂停计入合计。与 Beta 1 使用相同的房间协议。
+
+在实时监控中点 **联机**（Ctrl+J）。输入昵称创建房间，复制一次性邀请私发给队友。队友使用同一版 FleetScope 加入，房主批准后双方可以点 **发送模拟数据** 验证互通，无需启动 EVE。真实角色需逐个勾选。每个新成员需要新邀请。关闭房间窗口或切入回放会退出房间。
+
+仅创建或加入公网房间时使用 iroh 公共测试中继，尝试 UDP 穿透，成功后自动直连。默认不共享角色。测试中继有流量限制，网络受限时连接可能失败。可选 **仅局域网**。请先阅读[联机测试、隐私与故障排查](docs/联机测试.md)。
+
 [GitHub Releases](https://github.com/jimzxn/fleetscope/releases) · [1.4.0 更新说明](docs/releases/v1.4.0.md) · [监控上手](docs/上手指南.md) · [战斗复盘](docs/战斗复盘.md) · [Rufa 同步](docs/Rufa同步.md)
+
+## 1.6.1 承伤类型与伤害比例
+
+监听表和复盘承伤卡显示 **电磁、热能、动能、爆炸、混合、未分类** 六类承伤占比。双击监听表小图或单击复盘承伤卡底部的直方图，可以查看大图。**点一根柱**查看该属性来自哪些攻击者，**双击表格行**核对拆分前的整笔伤害。
+
+**斜纹表示估算部分**。已知弹种时按对应物品的伤害比例分配。只有炮名时，参考[常见武器属性比例](https://wiki.eveuniversity.org/Damage_types)，激光炮按电磁 60%、热能 40%，混合炮按动能 60%、热能 40%，熵能分解炮按热能 60%、爆炸 40%。换弹和[目标抗性](https://wiki.eveuniversity.org/Tanking)都会影响实际分布。总 HP 和总 DPS 仍取自日志。详见[监听表](docs/上手指南.md#承伤类型直方图)和[复盘选区](docs/战斗复盘.md#承伤类型直方图)。
+
+## 1.5.0 遥修与毁电轮均
+
+收修、给修、毁电和被毁电按每轮实际量除以到下一轮开始的间隔计算。复盘图显示阶梯线，悬停可核对计算过程。实时和逐秒面板在下一轮到来时显示刚完成的一轮。总量、次数、效率和外部净电沿用原规则。[分轮规则与选区说明](docs/战斗复盘.md#遥修和毁电怎么分轮)
+
+用[三开脱敏样本](docs/验证数据/三开回放-1.4.0)核对时，17:14:07 同秒三笔 416 HP，6 秒后开始下一轮，轮均 208 HP/s。17:13:37 两笔 327 GJ，24 秒后开始下一轮，轮均 27.25 GJ/s。最后一轮 620 GJ 保留在 3,803 GJ 总量里，前五轮共 3,183 GJ、130 秒，均值 24.48 GJ/s。
 
 ## 第一次运行
 
-1. 从 Releases 的 **Assets** 下载 `FleetScope-1.4.0-Windows-x64.zip` 和 `SHA256SUMS-1.4.0.txt`。[核对校验值](docs/模块明细与被毁电-1.4.0.md#发布包核对)后完整解压，保留 `_internal` 文件夹。源码压缩包不含 EXE。
+1. 使用本机构建的 Windows x64 程序包，或从 Releases 的 **Assets** 下载所需版本的 ZIP 与对应校验文件。[核对校验值](docs/模块明细与被毁电-1.4.0.md#发布包核对)后完整解压，保留 `_internal` 文件夹。源码压缩包不含 EXE。
 2. 打开 `FleetScopeReplay.exe` 进入离线演示。选择 **Vesper / 白隼** 的 04:52:00 交火，点 **被毁电 → 来袭模块**，双击中和器查看两艘来袭舰船。也可以按 Ctrl+O 导入自己的日志。
 3. 要实时监控时，先关闭复盘窗口再打开 `FleetScope.exe`。两个入口共用设置。按 Ctrl+, 检查日志目录，按 Ctrl+M 切换紧凑模式，按 Ctrl+T 置顶。
+
+若要同时开两个窗口，用 `--config-dir` 给第二个窗口指定单独的配置目录。重复启动同一配置时，新进程不会转交日志文件。要导入日志，请直接拖进已有窗口，或按 Ctrl+O。
 
 ## 1.4.0 复盘功能
 
@@ -41,13 +71,15 @@ FleetScope 在 Windows x64 上读取本机英文 EVE Online Gamelogs。你可以
 ## 项目结构
 
 - fleetscope/events.py 负责从英文日志的文字、颜色和富文本角色结构提取事件。
+- fleetscope/room.py 与 room_wire.py 负责临时房间、邀请、穿透、消息校验与转发。room_metrics.py 只提取允许共享的指标，room_dialog.py 负责房间窗口。
 - fleetscope/reader.py 与 tasks.py 负责只读轮询、会话轮换、文件偏移和后台任务。
-- fleetscope/engine.py 与 details.py 负责单角色滚动窗口、角色详情和互修验算。
+- fleetscope/engine.py 与 details.py 负责单角色滚动窗口、角色详情和互修验算。rounds.py 负责遥修和毁电分轮及速率。
 - fleetscope/alignment.py 负责本机角色的事件对齐。efficiency.py、repairs.py 与 neutralizers.py 负责双向模块的基准和效率。
 - fleetscope/modules.py 负责区间与逐秒面板中按模块、角色和舰型的双向查询。
 - fleetscope/replay.py 负责历史目录、跨角色时间轴和脱敏示例。
 - fleetscope/battles.py 与 trends.py 负责跳门分场、伤害空档、区间统计和 CSV。
 - fleetscope/damage.py 负责输出和承伤分类、角色与舰型明细，以及匿名导出的类别字段。
+- fleetscope/damage_types.py 和 type_chart.py 负责承伤属性识别、合计与直方图。
 - fleetscope/review.py、review_parts.py 与 trend_chart.py 负责趋势图、曲线叠加、选区和播放。
 - fleetscope/profiles.py 与 fitting.py 负责本机设置、配装校验与导入导出。
 - fleetscope/window.py、board.py、inspector.py、dialogs.py 与 chrome.py 实现 Qt 桌面界面。
@@ -71,6 +103,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 ~~~powershell
 & .\.venv\Scripts\python.exe -m fleetscope --review-only --review-self-test --config-dir .build\qa\replay
 & .\.venv\Scripts\python.exe -m fleetscope --rufa-self-test --config-dir .build\qa\rufa
+& .\.venv\Scripts\python.exe -m tools.field_regression --directory docs\验证数据\三开回放-1.4.0 --output .build\qa\rounds --screenshots
 & .\.venv\Scripts\python.exe -m tools.audit_replay --through 20261219
 ~~~
 

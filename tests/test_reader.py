@@ -101,7 +101,7 @@ def test_backfill_and_recovery(tmp_path):
     assert snap(44).reason == "日志异常"
     path.write_bytes(head("A", 45) + line(45, 100))
     update(r, f, 45)
-    assert snap(45).rep_out == 10 and snap(45).efficiency == 100
+    assert snap(45).rep_out is None and snap(45).efficiency == 100
 
 
 def test_cold_file_wakes_and_history(tmp_path):

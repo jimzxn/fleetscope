@@ -58,22 +58,29 @@ def run(app, destination: Path | None) -> int:
                 for j in range(3):
                     head = f"Listener: Pilot {j}\nSession Started: {utc(now - 40, TIME_FMT)}\n"
                     line = f"[ {utc(now, TIME_FMT)} ] (combat) {150 + j} remote armor repaired to Test - Armor II\n"
-                    (logs / f"{j}.txt").write_bytes((head + line + line).encode())
+                    previous = line.replace(utc(now, TIME_FMT), utc(now - 6, TIME_FMT))
+                    hit = f"[ {utc(now, TIME_FMT)} ] (combat) {100 + j} from Other - Warrior II - Hits\n"
+                    (logs / f"{j}.txt").write_bytes((head + previous + previous + line + hit).encode())
                 mode = 1
             elif mode == 1 and len(w.board.rows) == 3:
-                expected = {f"Pilot {i}": (150 + i) / 5 for i in range(3)}
+                expected = {f"Pilot {i}": (150 + i) * 2 / 6 for i in range(3)}
                 if any(row.rep_out != expected[row.pilot] for row in w.board.rows):
                     done("live totals")
                     return
                 data["live_pilots"] = 3
+                if w.board.total_types != {"爆炸": 303}:
+                    done("live incoming types")
+                    return
+                data["live_incoming_hp"] = w.board.total_types.total()
                 w.start_demo()
                 mode = 2
             elif mode == 2:
                 first = w.board.rows[0]
                 if (
                     round(first.efficiency or 0, 1) != 33.3
-                    or first.rep_out != 80.1
-                    or first.rep_in != 73.4
+                    or first.rep_out != 801 / 4
+                    or first.rep_in != 600 / 21
+                    or first.neut_in != 31
                     or first.alert
                 ):
                     done("demo totals")
@@ -81,6 +88,21 @@ def run(app, destination: Path | None) -> int:
                 data["demo"] = [first.rep_out, round(first.efficiency, 1), first.rep_in]
                 if destination and not w.grab().save(str(destination / "demo.png")):
                     done("demo preview")
+                    return
+                w.show_damage_types(first.pilot)
+                chart = w.inspector.type_chart
+                if not chart.isVisible() or chart.amounts.total() != 3390 or chart.amounts["爆炸"] != 992:
+                    done("demo incoming types")
+                    return
+                if (
+                    chart.estimated != {"电磁": 576, "热能": 655.2, "动能": 406.8}
+                    or chart.amounts["热能"] != 1019.2
+                ):
+                    done("demo incoming ratio")
+                    return
+                data["estimated_hp"] = dict(chart.estimated)
+                if destination and not w.grab().save(str(destination / "incoming-types.png")):
+                    done("types preview")
                     return
                 for i in range(5):
                     w.inspector.select_tab(i)
@@ -96,6 +118,29 @@ def run(app, destination: Path | None) -> int:
                 if destination and not w.grab().save(str(destination / "compact.png")):
                     done("compact preview")
                     return
+                w.columns.only_incoming()
+                w.bar.fold.click()
+                mode = 4
+            elif mode == 4:
+                entries = w.fold.strip.entries
+                if w.height() > 55 or len(entries) != 3 or entries[0].value != "339.0":
+                    done("folded incoming DPS")
+                    return
+                data["strip_dps"] = [e.value for e in entries]
+                if destination and not w.grab().save(str(destination / "strip.png")):
+                    done("strip preview")
+                    return
+                w.fold.direction.click()
+                mode = 5
+            elif mode == 5:
+                if w.board.columns != [0, 8] or w.width() > 350 or not w.scroller.isVisible():
+                    done("incoming columns")
+                    return
+                if destination and not w.grab().save(str(destination / "vertical.png")):
+                    done("vertical preview")
+                    return
+                w.fold.expand.click()
+                w.columns.restore()
                 w.set_compact(False)
                 w.leave()
                 if len(w.board.rows) != 3 or w.replay:

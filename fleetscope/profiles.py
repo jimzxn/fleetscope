@@ -246,6 +246,67 @@ class Pilot:
         )
 
 
+# Stable field names keep saved layouts independent of translated headings.
+LOCAL_FIELDS = (
+    "pilot",
+    "net",
+    "margin",
+    "ew",
+    "rep_out",
+    "efficiency",
+    "rep_in",
+    "dps",
+    "incoming",
+    "types",
+    "apply",
+)
+ROOM_FIELDS = (
+    "player",
+    "pilot",
+    "status",
+    "dps",
+    "incoming",
+    "types",
+    "rep_out",
+    "efficiency",
+    "rep_in",
+    "neut_out",
+    "neut_in",
+    "net",
+)
+
+
+@dataclass(slots=True)
+class MonitorLayout:
+    order: list[str]
+    hidden: list[str] = field(default_factory=list)
+    metric: str = "incoming"
+
+    @classmethod
+    def load(cls, data, keys):
+        if not isinstance(data, dict):
+            return cls(list(keys))
+
+        def valid(name):
+            items = data.get(name)
+            if not isinstance(items, list):
+                return []
+            return list(dict.fromkeys(k for k in items if isinstance(k, str) and k in keys))
+
+        order = valid("order")
+        order.extend(k for k in keys if k not in order)
+        if keys[0] == "pilot":
+            order.remove("pilot")
+            order.insert(0, "pilot")
+        hidden = [k for k in valid("hidden") if k != "pilot"]
+        if all(k in hidden for k in keys if k not in ("pilot", "player", "status")):
+            hidden.remove("incoming")
+        metric = data.get("metric")
+        if metric not in keys or metric in ("pilot", "player"):
+            metric = "incoming"
+        return cls(order, hidden, metric)
+
+
 @dataclass(slots=True)
 class Settings:
     directory: str = ""
@@ -264,6 +325,8 @@ class Settings:
     battle_gap: int = 90
     repair_extends: bool = False
     smooth: int = 10
+    local_layout: MonitorLayout = field(default_factory=lambda: MonitorLayout(list(LOCAL_FIELDS)))
+    room_layout: MonitorLayout = field(default_factory=lambda: MonitorLayout(list(ROOM_FIELDS)))
 
     @property
     def active_opacity(self) -> int:
@@ -300,6 +363,8 @@ class Settings:
         cfg.battle_gap = bounded(data.get("battle_gap"), 15, 600, 90)
         cfg.smooth = bounded(data.get("smooth"), 1, 120, 10)
         cfg.panel = bounded(data.get("panel"), 0, 4, 0)
+        cfg.local_layout = MonitorLayout.load(data.get("local_layout"), LOCAL_FIELDS)
+        cfg.room_layout = MonitorLayout.load(data.get("room_layout"), ROOM_FIELDS)
         for k in ("geometry", "compact_geometry"):
             rect = data.get(k)
             if (

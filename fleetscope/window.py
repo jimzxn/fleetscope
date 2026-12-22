@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .board import Board
+from .board import HEADINGS, MINI, TYPE_COL, Board, metric_text
 from .chrome import Standby, Status, Toolbar, Transport
 from .diagnostics import field_report
 from .dialogs import Library, Preferences, Roster, TimeJump
@@ -28,15 +28,18 @@ from .events import utc
 from .fitting import FitDialog, local_warning
 from .inspector import Inspector
 from .modules import EW_MODULES, snapshot_group
-from .profiles import MODES, Settings, save_json
+from .monitor import ColumnMenu, FoldBar
+from .profiles import LOCAL_FIELDS, MODES, Settings, save_json
 from .reader import Batch, default_logs
 from .replay import Replay, demo_replay, load_files
 from .review import Review
 from .review_demo import review_demo
 from .review_parts import DamagePeers, ModulePeers
 from .rufa_dialog import RufaDialog
-from .style import AMBER, AQUA, MUTED, RED
+from .strip import StripEntry
+from .style import AMBER, AQUA, BLUE, CENTER, MUTED, RED, button, label
 from .tasks import Job, Watcher
+from .type_chart import type_tip
 
 
 def dark_title(window):
@@ -86,6 +89,7 @@ class MainWindow(QMainWindow):
         self.watch_enabled = watch and not review_only
         self.reviewing = False
         self.review: Review | None = None
+        self.room_dialog = None
         self.review_geometry = None
         self.review_after_load = False
         self.replay: Replay | None = None
@@ -116,6 +120,7 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(root)
         self.stack = QVBoxLayout(root)
         self.bar = Toolbar()
+        self.bar.room.setVisible(not review_only)
         self.playback = Transport()
         if review_only:
             self.playback.live.hide()
@@ -129,10 +134,21 @@ class MainWindow(QMainWindow):
         self.board = Board()
         self.scroller.setWidget(self.board)
         self.scroller.verticalScrollBar().valueChanged.connect(self.board.scroll_heading)
+        titles = [title + (" " + unit if unit.endswith(("/s", "DPS")) else "") for title, unit, _ in HEADINGS]
+        self.columns = ColumnMenu(self.board, self.bar.columns, self.cfg.local_layout, LOCAL_FIELDS, titles)
+        self.fold = FoldBar(self.columns, self.bar.periods, self.bar.pin)
+        self.fold_play = button("回放", tip="播放 / 暂停回放  空格", kind="flat")
+        self.fold_play.clicked.connect(self.play_pause)
+        self.fold.row.addWidget(self.fold_play)
+        self.fold_empty = label("", MUTED)
+        self.fold_empty.setAlignment(CENTER)
+        self.fold_empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.idle = Standby()
         self.inspector = Inspector()
         self.footer = Status()
         self.stack.addWidget(self.bar)
+        self.stack.addWidget(self.fold)
+        self.stack.addWidget(self.fold_empty)
         self.stack.addWidget(self.playback)
         self.stack.addWidget(self.scroller, 9)
         self.stack.addWidget(self.idle, 5)
@@ -166,11 +182,17 @@ class MainWindow(QMainWindow):
         b.window_changed.connect(self.set_width)
         b.pin.clicked.connect(self.set_top)
         b.compact.clicked.connect(self.set_compact)
+        b.fold.clicked.connect(self.fold.fold)
+        self.fold.mode_changed.connect(self._fold_changed)
+        self.fold.metric_changed.connect(self._metric_changed)
+        self.columns.changed.connect(self._columns_changed)
         b.options.clicked.connect(self.preferences)
         b.history.clicked.connect(self.history)
+        b.room.clicked.connect(self.open_room)
         self.board.selected.connect(self.choose)
         self.board.context.connect(self.context_menu)
         self.board.activated.connect(self.expand_pilot)
+        self.board.types_activated.connect(self.show_damage_types)
         self.board.reorder.connect(self.reorder)
         self.footer.folder.clicked.connect(self.preferences)
         self.footer.show_details.clicked.connect(lambda: self.detail_visible(True))
@@ -208,6 +230,7 @@ class MainWindow(QMainWindow):
             ("Ctrl+T", self.bar.pin.click),
             ("Ctrl+M", self.bar.compact.click),
             ("Ctrl+O", self.history),
+            ("Ctrl+J", self.open_room),
             ("Ctrl+B", self.show_review),
             ("Ctrl+L", self.leave),
             ("Ctrl+G", self.goto),
@@ -227,6 +250,26 @@ class MainWindow(QMainWindow):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(fn)
             self.panel_shortcuts.append(shortcut)
+
+    def open_room(self):
+        if self.review_only or self.replay or self.reviewing or self.stopped:
+            return
+        if self.room_dialog is None:
+            from .room_dialog import RoomDialog
+
+            self.room_dialog = RoomDialog(self)
+            self.room_dialog.sharing_changed.connect(self._room_state)
+        dialog = self.room_dialog
+        if dialog.isMinimized():
+            dialog.showNormal()
+        dialog.show()
+        dark_title(dialog)
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _room_state(self, status):
+        self.bar.room.setText(" " + (status or "联机"))
+        self.bar.room.setFixedWidth(91 if status else 79)
 
     def start_watch(self):
         if not self.watch_enabled:
@@ -322,7 +365,7 @@ class MainWindow(QMainWindow):
         self.dirty = False
         live = self.replay is None
         b = self.fleet.last_batch
-        mini = self.cfg.compact
+        mini = self.cfg.compact or self.fold.folded
         if self.replay:
             self.playback.sync(self.replay, mini)
             self.bar.badge("demo" if self.demo else "replay")
@@ -355,23 +398,36 @@ class MainWindow(QMainWindow):
             self.scroller.setMaximumHeight(hh)
         else:
             self.board.set_rows([], {}, "", mini)
-        self.scroller.setVisible(bool(rows))
-        self.idle.setVisible(not rows)
+        self.scroller.setVisible(bool(rows) and not self.fold.horizontal)
+        self.idle.setVisible(not rows and not self.fold.folded)
+        self.fold_empty.setVisible(not rows and self.fold.vertical)
         self.idle.art.setVisible(not mini)
         if not rows:
             self.idle.show_state(b.error if live else "", any_keys)
+            self.fold_empty.setText(self.idle.heading.text())
+        if self.fold.folded:
+            self.fold_play.setVisible(not live)
+            if not live:
+                self.fold_play.setText("演示" if self.demo else "回放")
+                self.fold_play.setIcon(self.playback.play.icon())
+            self.fold.period.setText(f"{self.cfg.window}s")
+            if self.fold.horizontal:
+                self._display_strip()
         show = bool(rows) and not mini and self.cfg.details
         self.inspector.setVisible(show)
         minimum = 182 if mini else (485 if show else 290 if not rows else 255)
         if self.replay:
             minimum += 52
-        self.setMinimumHeight(minimum)
+        if not self.fold.folded:
+            self.setMinimumHeight(minimum)
         if show:
             current = next(s for s in rows if s.pilot == self.choice)
             self.inspector.display(current, self.profiles[self.choice], live)
         if len(rows) != self.last_count:
             self.last_count = len(rows)
-            if mini:
+            if self.fold.vertical:
+                self._fit_fold()
+            elif mini and not self.fold.folded:
                 self.fit_height()
         self.footer.show_details.setVisible(bool(rows) and not mini and not show)
         self.footer.people.setVisible(mini or not show)
@@ -430,7 +486,7 @@ class MainWindow(QMainWindow):
         if key not in self.profiles:
             return
         self.choice = key
-        if not self.cfg.compact and not self.cfg.details:
+        if not self.cfg.compact and not self.cfg.details and not self.fold.folded:
             self.detail_visible(True)
         else:
             self.refresh()
@@ -450,10 +506,15 @@ class MainWindow(QMainWindow):
                 break
 
     def expand_pilot(self, key):
+        self.fold.unfold()
         if self.cfg.compact:
             self.set_compact(False)
         self.choose(key)
         self.detail_visible(True)
+
+    def show_damage_types(self, key):
+        self.expand_pilot(key)
+        self.inspector.show_damage_types()
 
     def context_menu(self, key, pos):
         self.choice = key
@@ -626,7 +687,12 @@ class MainWindow(QMainWindow):
             return
         self.pause()
         dialog = ModulePeers(
-            group, s.now - width + 1, s.now, self, lambda pilot: self.profiles[pilot].alias or pilot
+            group,
+            s.now - width + 1,
+            s.now,
+            self,
+            lambda pilot: self.profiles[pilot].alias or pilot,
+            live=True,
         )
         dialog.exec()
         dialog.deleteLater()
@@ -693,6 +759,66 @@ class MainWindow(QMainWindow):
         dark_title(self)
         self.defer_save()
 
+    def _display_strip(self):
+        col = self.fold.column
+        entries = []
+        for s in self.board.rows:
+            name = self.profiles[s.pilot].alias or s.pilot
+            note = [s.pilot] if name != s.pilot else []
+            types = None
+            if not s.enabled:
+                value, color = "—", MUTED
+                note.append(s.reason)
+            elif col == TYPE_COL:
+                value, color, types = "", MUTED, s.damage_types
+                note.append(type_tip(types, s.width))
+            elif col == 3:
+                ew = s.last_ew
+                value, color = "近期未见", MUTED
+                if ew:
+                    incoming = ew.direction == "in"
+                    value = ("受" if incoming else "施") + ew.ewar
+                    color = AMBER if incoming else BLUE
+                    note.append(f"{ew.peer} · {s.now - ew.at}s")
+            else:
+                value, color = metric_text(s, col)
+            if s.alert:
+                note.append(s.alert)
+            entries.append(StripEntry(name, value, color, "\n".join(note), types, warning=bool(s.alert)))
+        self.fold.strip.display(entries, self.idle.heading.text())
+
+    def _metric_changed(self):
+        self._display_strip()
+        self.defer_save()
+
+    def _columns_changed(self, visibility):
+        if self.fold.vertical and visibility:
+            self._fit_fold()
+        self.defer_save()
+
+    def _fit_fold(self):
+        width = sum(MINI[i] for i in self.board.columns)
+        if self.fold.vertical:
+            self.setMinimumSize(max(self.fold.minimumSizeHint().width() + 12, int(width * 0.84)), 117)
+        else:
+            self.setMinimumSize(0, self.fold.strip.height() + 8)
+        self.fold.fit(width + 12, max(76, self.board.height()))
+
+    def _fold_changed(self):
+        folded = self.fold.folded
+        self.bar.setVisible(not folded)
+        self.footer.setVisible(not folded)
+        self.playback.setVisible(not folded and self.replay is not None)
+        if folded:
+            self.setMinimumSize(0, 0)
+            self.stack.setContentsMargins(6, 4, 6, 4)
+            self.stack.setSpacing(4)
+        else:
+            self.appearance()
+        self.refresh()
+        if folded:
+            self._fit_fold()
+
     def appearance(self):
         mini = self.cfg.compact
         self.setWindowOpacity(self.cfg.active_opacity / 100)
@@ -705,7 +831,7 @@ class MainWindow(QMainWindow):
     def save_geometry(self):
         if self.reviewing or self.isMaximized() or self.isMinimized() or not self.isVisible():
             return
-        pos = list(self.geometry().getRect())
+        pos = list((self.fold.before if self.fold.folded else self.geometry()).getRect())
         if self.cfg.compact:
             self.cfg.compact_geometry = pos
         else:
@@ -735,7 +861,7 @@ class MainWindow(QMainWindow):
             self.resize(max(892, min(1190, avail.width() - 42)), min(772, avail.height() - 55))
 
     def fit_height(self):
-        if self.isMaximized():
+        if self.isMaximized() or self.fold.folded:
             return
         extra = 52 if self.replay else 0
         n = self.board.height() if self.board.rows else 224
@@ -744,6 +870,7 @@ class MainWindow(QMainWindow):
         self.resize(self.width(), min(height, avail - 58))
 
     def set_compact(self, value):
+        self.fold.unfold()
         if self.cfg.compact == value:
             return
         self.save_geometry()
@@ -885,6 +1012,7 @@ class MainWindow(QMainWindow):
             self.review_shortcuts.append(shortcut)
 
     def show_review(self, checked=False, *, from_position=True):
+        self.fold.unfold()
         if not self.replay:
             self.history()
             return
@@ -956,6 +1084,10 @@ class MainWindow(QMainWindow):
             self.fit_height()
 
     def enter(self, r: Replay):
+        self.fold.unfold()
+        if self.room_dialog:
+            self.room_dialog.close()
+        self.bar.room.hide()
         if self.review and self.review.replay is not r:
             self.review.release()
         self.selected_hidden = ""
@@ -979,6 +1111,7 @@ class MainWindow(QMainWindow):
         self.cancel_load()
         if not self.replay:
             return
+        self.fold.unfold()
         if self.review_only:
             if not self.reviewing:
                 self.show_review()
@@ -987,6 +1120,7 @@ class MainWindow(QMainWindow):
         if self.review:
             self.review.release()
         self.replay = None
+        self.bar.room.show()
         self.choice = self.live_choice
         self.playback.hide()
         self.message = ""
@@ -1053,6 +1187,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.stopped = True
+        if self.room_dialog:
+            self.room_dialog.close()
         if self.review:
             self.review.stop_preview()
         self.timer.stop()

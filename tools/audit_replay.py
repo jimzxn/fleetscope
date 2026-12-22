@@ -15,6 +15,7 @@ from pathlib import Path
 from fleetscope import VERSION
 from fleetscope.battles import HITS, REPS, battles_for, tracks, zero_repair
 from fleetscope.damage import CLASS_FIELDS, damage_peers, group_damage
+from fleetscope.damage_types import TYPE_BARS, profile_label, type_breakdown
 from fleetscope.engine import AT
 from fleetscope.events import REPAIRS_IN, REPAIRS_OUT
 from fleetscope.modules import EW_MODULES, MODULE_KINDS
@@ -36,6 +37,38 @@ def reference(events):
         sums["neut_out"],
         sums["neut_in"],
     )
+
+
+def round_reference(series, owners):
+    """Enumerate occupied seconds directly from the complete fight, before any selection."""
+    lanes = {
+        **dict.fromkeys(REPAIRS_IN, 2),
+        **dict.fromkeys(REPAIRS_OUT, 3),
+        "neut_out": NEUT,
+        "neut_in": IN_NEUT,
+    }
+    tracks = defaultdict(lambda: defaultdict(list))
+    for e in series.events:
+        if e.kind in lanes:
+            key = id(owners[id(e)]), e.kind, " ".join(e.module.casefold().split()), e.peer, e.hull
+            tracks[key][e.at - series.fight.start].append(e.amount)
+
+    # Missing keys mean no closed round covers this second. A genuine zero still adds a key.
+    rates = {lane: defaultdict(float) for lane in set(lanes.values())}
+    for (_, kind, *_), seconds in tracks.items():
+        rounds = []
+        for at, amounts in sorted(seconds.items()):
+            if len(rounds) >= 3 and at == rounds[-1][0] + 1:
+                count = len(rounds[-2][1])
+                if count > 1 and count == len(rounds[-3][1]) == len(rounds[-1][1]) + len(amounts):
+                    rounds[-1][1].extend(amounts)
+                    continue
+            rounds.append((at, amounts))
+        for (start, amounts), (stop, _) in pairwise(rounds):
+            rate = sum(amounts) / (stop - start)
+            for second in range(start, stop):
+                rates[lanes[kind]][second] += rate
+    return rates
 
 
 def verify_modules(uses, events, end, owners, module_rows=None):
@@ -95,7 +128,7 @@ def verify_modules(uses, events, end, owners, module_rows=None):
         assert not batches
 
 
-def verify_range(series, first, last, window, owners):
+def verify_range(series, first, last, window, owners, rates):
     sample = series.select(first, last, window)
     t0 = series.fight.start
     selected = [e for e in series.events if t0 + first <= e.at <= t0 + last]
@@ -109,13 +142,26 @@ def verify_range(series, first, last, window, owners):
             assert math.isclose(sum(v[i] for v in curves.values()), total, abs_tol=1e-6)
         assert classes.keys() <= CLASS_FIELDS.keys()
         assert math.isclose(sum(classes.values()), raw[lane], abs_tol=1e-6)
-        for by in ("class", "weapon", "quality"):
+        groupings = ("class", "weapon", "quality", "type") if incoming else ("class", "weapon", "quality")
+        for by in groupings:
             groups = group_damage(selected, by, incoming=incoming)
             assert sum(g.hits for g in groups) == attempt_counts["hit_" + direction]
             assert sum(g.misses for g in groups) == attempt_counts["miss_" + direction]
             assert math.isclose(sum(g.total for g in groups), raw[lane], abs_tol=1e-6)
             if by == "class":
                 assert all(math.isclose(g.total, classes.get(g.name, 0), abs_tol=1e-6) for g in groups)
+            if by == "type":
+                profiles = {profile_label(k): v for k, v in sample.damage_types.items()}
+                assert len(profiles) == len(sample.damage_types)
+                assert all(math.isclose(g.total, profiles.get(g.name, 0), abs_tol=1e-6) for g in groups)
+                bars, estimates = type_breakdown(sample.damage_types)
+                assert bars.keys() <= set(TYPE_BARS)
+                assert math.isclose(bars.total(), raw[1], abs_tol=1e-6)
+                for name in TYPE_BARS:
+                    sources = damage_peers(selected, "element", name, incoming=True)
+                    assert math.isclose(sum(p.total for p in sources), bars[name], abs_tol=1e-6)
+                    assert math.isclose(sum(p.estimated for p in sources), estimates[name], abs_tol=1e-6)
+                    assert all(0 <= p.estimated <= p.total and not p.misses for p in sources)
             for g in groups:
                 peers = damage_peers(selected, by, g.name, incoming=incoming)
                 assert sum(p.hits for p in peers) == g.hits
@@ -138,7 +184,20 @@ def verify_range(series, first, last, window, owners):
             assert math.isclose(sum(use.possible for _, use in rows), overall.possible, abs_tol=1e-6)
     for j, stat in enumerate(sample.stats):
         assert math.isclose(raw[j], stat.total, abs_tol=1e-6)
-        assert math.isclose(raw[j] / (last - first + 1), stat.mean, abs_tol=1e-6)
+        if j not in rates:
+            assert math.isclose(raw[j] / (last - first + 1), stat.mean, abs_tol=1e-6)
+            continue
+        covered = []
+        for sec, actual in enumerate(sample.curves[j], first):
+            expected = rates[j].get(sec)
+            if expected is not None:
+                covered.append(expected)
+            assert math.isclose(actual, expected or 0, abs_tol=1e-6)
+        if covered:
+            assert math.isclose(stat.mean, math.fsum(covered) / len(covered), abs_tol=1e-6)
+        else:
+            assert stat.mean is None
+        assert math.isclose(stat.peak, max(covered, default=0), abs_tol=1e-6)
     checks = 0
     for sec in sorted({first, (first + last) // 2, last}):
         left = max(0, sec - window + 1)
@@ -158,6 +217,8 @@ def verify_range(series, first, last, window, owners):
             owners,
         )
         for j, value in enumerate(actual):
+            if j in rates:
+                continue
             assert math.isclose(value / window, sample.curves[j][sec - first], abs_tol=1e-6)
             checks += 1
     return checks
@@ -243,6 +304,7 @@ def audit(folder: Path, through: str):
             stats["in_damage_and_received_repairs"] += int("hit_in" in kinds and bool(kinds & REPAIRS_IN))
             stats["positive_sent_repairs"] += int(bool(kinds & REPAIRS_OUT))
             series = Series(replay, f)
+            rates = round_reference(series, owners)
             stats["out_neut_count"] += series.neut_count[-1]
             stats["out_neut_gj"] += series.prefix[NEUT][-1]
             stats["in_neut_count"] += series.in_neut_count[-1]
@@ -262,7 +324,8 @@ def audit(folder: Path, through: str):
                 (f.duration // 2, f.duration - 1, 35),
                 (f.duration - 1, f.duration - 1, 120),
             ):
-                stats["window_values_cross_checked"] += verify_range(series, start, end, win, owners)
+                stats["window_values_cross_checked"] += verify_range(series, start, end, win, owners, rates)
+                stats["round_curve_values_cross_checked"] += len(rates) * (end - start + 1)
                 stats["class_curve_seconds_checked"] += end - start + 1
                 stats["intervals_checked"] += 1
     return {
@@ -274,8 +337,10 @@ def audit(folder: Path, through: str):
         "all_personal_events_except_isolated_zeros_assigned_once": True,
         "one_leg_per_segment": True,
         "anchor_gap_rule_verified": True,
+        "repair_and_neutralizer_round_rates_verified": True,
         "interval_equivalence": True,
         "damage_groups_and_neutralizers_verified": True,
+        "incoming_type_histograms_and_peers_verified": True,
         "module_to_ship_drilldowns_verified": True,
         "incoming_neuts_and_external_net_verified": True,
         "outgoing_and_incoming_peer_totals_verified": True,

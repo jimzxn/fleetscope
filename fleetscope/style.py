@@ -326,6 +326,10 @@ def brand_icon():
     return i
 
 
+def total_text(value: float) -> str:
+    return f"{value:,.1f}".removesuffix(".0").replace("-", "−")
+
+
 def fmt(n, sign=False, digits=1):
     if n is None:
         return "—"

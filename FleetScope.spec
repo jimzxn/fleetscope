@@ -1,13 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 from runpy import run_path
+from PyInstaller.utils.hooks import collect_dynamic_libs
 
 here = Path(SPECPATH)
 version = run_path(str(here / "fleetscope" / "__init__.py"))["VERSION"]
 a = Analysis(
     [str(here / "launch.py")],
     pathex=[str(here)],
-    binaries=[],
+    binaries=collect_dynamic_libs("iroh"),
     datas=[],
     hiddenimports=[],
     hookspath=[],

@@ -24,7 +24,10 @@ from .events import (
 )
 from .modules import CAP_MODULES, EW_MODULES
 from .profiles import MODES, Pilot
-from .style import AMBER, AQUA, BLUE, LILAC, MUTED, PINK, RED, WHITE, age, fmt, rate
+from .style import AMBER, AQUA, BLUE, LILAC, MUTED, PINK, RED, WHITE, age, fmt, rate, total_text
+from .type_chart import TYPE_ACTIONS, TYPE_HINT, profile_color
+
+TYPE_VIEW = 7
 
 
 @dataclass(slots=True)
@@ -35,9 +38,14 @@ class Detail:
     note: str = ""
     empty: str = "此窗口未见相关记录"
     series: list[tuple[str, str, list]] = field(default_factory=list)
+    series_label: str = ""
     facts: list[tuple[str, str, str]] = field(default_factory=list)
     numeric: tuple[int, ...] = ()
     module_rows: dict[int, tuple[str, str]] = field(default_factory=dict)
+
+
+def round_text(value: float | None, unit: str = "") -> str:
+    return "待下轮" if value is None else rate(value, 2) + unit
 
 
 def capacitor(s: Snapshot, a: Pilot):
@@ -50,12 +58,13 @@ def capacitor(s: Snapshot, a: Pilot):
         ("净电", AQUA, s.series(CAP_WEIGHTS, 60, s.width)),
         ("流出", RED, s.series({"neut_in": -1, "drain_in": -1}, 60, s.width)),
     ]
-    has_modules = any(e.kind in CAP_MODULES for e in s.events)
+    source = s.module_events()
+    has_modules = any(e.kind in CAP_MODULES for e in source)
     if has_modules:
         d.headers.append(("估算效率", 15))
         d.numeric += (6,)
     groups = defaultdict(list)
-    for e in s.events:
+    for e in source:
         if e.kind in CAP_LABELS:
             groups[e.kind, e.who, normalized_module(e.module)].append(e)
     for (kind, peer, _), events in sorted(
@@ -68,13 +77,18 @@ def capacitor(s: Snapshot, a: Pilot):
             color = PINK
         elif kind.endswith("_other"):
             color = AMBER
+        speed = (
+            round_text(s.round_rate(last))
+            if kind in ("neut_in", "neut_out")
+            else rate(sum(e.amount for e in events) / s.width)
+        )
         d.rows.append(
             [
                 ("被毁电" if kind == "neut_in" else CAP_LABELS[kind], color),
                 peer,
                 mod or "—",
                 rate(last.amount),
-                (rate(sum(e.amount for e in events) / s.width), color),
+                (speed, color),
                 f"{s.now - last.at}s",
             ]
         )
@@ -82,7 +96,8 @@ def capacitor(s: Snapshot, a: Pilot):
             efficiency = "—"
             if kind in CAP_MODULES:
                 d.module_rows[len(d.rows) - 1] = (kind, mod)
-                efficiency = s.session.peaks_for(kind).measure(events, s.now).efficiency
+                if s.now - last.at < s.width:
+                    efficiency = s.session.peaks_for(kind).measure(events, s.now).efficiency
             d.rows[-1].append((efficiency, color))
     warning = next((e for e in reversed(s.history()) if e.kind == "cap_low"), None)
     if warning:
@@ -105,13 +120,16 @@ def capacitor(s: Snapshot, a: Pilot):
         d.note = "余量估算需填写峰值回电与当前模式耗电。对外中和、对外传电不计入净电。"
     if warning:
         d.note += f"     {age(s.now - warning.at)}剩余 {fmt(warning.amount)}，所需 {fmt(warning.required)} GJ"
+    summary = [
+        f"{name}轮均 {round_text(speed, ' GJ/s')}（近 {s.width} 秒 {use.actual:,g} GJ，效率 {use.efficiency}）"
+        for name, speed, use in (("毁电", s.neut_out, s.neut_use), ("被毁电", s.neut_in, s.in_neut_use))
+        if use.attempts or speed != 0
+    ]
+    if summary:
+        summary.append("毁电按上一轮总量除以两轮开始的间隔，其余速率按窗口计算。")
     if has_modules:
-        summary = [
-            f"{name} {use.actual:,g} GJ（{use.efficiency}）"
-            for name, use in (("毁电", s.neut_use), ("被毁电", s.in_neut_use))
-            if use.attempts
-        ]
-        d.note = "    ·    ".join([*summary, "双击模块查看各对象和舰型", d.note])
+        summary.append("双击模块查看各对象和舰型")
+    d.note = "    ·    ".join([*summary, d.note])
     return d
 
 
@@ -158,7 +176,8 @@ def repairs(s: Snapshot, a: Pilot, *, incoming=False):
             ("同类最高 HP", 12),
             ("有效率", 10),
         ],
-        title=title + "  ·  HP/s",
+        title=title + "  ·  轮均 HP/s",
+        series_label="最近完整一轮",
         numeric=(3, 4, 5, 6),
     )
     d.series = [
@@ -166,14 +185,15 @@ def repairs(s: Snapshot, a: Pilot, *, incoming=False):
         ("盾修", BLUE, s.series({"shield_" + side: 1}, 60, s.width)),
     ]
     by_module = defaultdict(list)
-    for e in s.events:
+    for e in s.module_events():
         if e.kind in kinds:
             by_module[e.who, e.kind, normalized_module(e.module)].append(e)
     for (peer, kind, _), records in sorted(
         by_module.items(), key=lambda pair: -sum(e.amount for e in pair[1])
     ):
         mod = records[0].module.strip()
-        use = s.session.peaks_for(kind).measure(records, s.now)
+        window = records if s.now - records[-1].at < s.width else ()
+        use = s.session.peaks_for(kind).measure(window, s.now)
         d.module_rows[len(d.rows)] = (kind, mod)
         d.rows.append(
             [
@@ -181,17 +201,20 @@ def repairs(s: Snapshot, a: Pilot, *, incoming=False):
                 ("甲修", AQUA) if kind.startswith("armor_") else ("盾修", BLUE),
                 mod or "未知模块",
                 f"{use.attempts} / {use.zeros}",
-                rate(use.actual / s.width),
+                round_text(s.round_rate(records[-1])),
                 rate(use.possible / use.attempts if use.possible else None),
                 (use.efficiency, AQUA if use.percent is not None else MUTED),
             ]
         )
-    if incoming:
-        d.note = f"收修 {fmt(s.rep_in)} HP/s    ·    双击模块查看来源、舰型、修量和效率。按来源、舰型、模块分别取单次峰值。"
-        return d
+    speed = s.rep_in if incoming else s.rep_out
     d.note = (
-        f"给修 {fmt(s.rep_out)} HP/s    ·    双击模块查看目标、舰型和修量    ·    {s.repair_use.description}"
+        f"{'收修' if incoming else '给修'}轮均 {round_text(speed, ' HP/s')}    ·    "
+        f"上一轮总量除以两轮开始的间隔。次数和效率取近 {s.width} 秒。"
     )
+    if incoming:
+        d.note += "双击模块查看来源、舰型、修量和效率。按来源、舰型、模块分别取单次峰值。"
+        return d
+    d.note += f"双击模块查看目标、舰型和修量。{s.repair_use.description}"
     if a.fit and (a.fit.repairs or a.fit.repair_rate is not None):
         groups = a.fit.repairs
         hp = a.fit.repair_rate
@@ -222,35 +245,43 @@ def damage(s: Snapshot, a: Pilot, view: int):
         title="火力  ·  DPS",
         numeric=(1, 2, 3, 4, 5),
     )
-    d.series = [
-        ("输出", BLUE, s.series({"hit_out": 1}, 60, s.width)),
-        ("承伤", RED, s.series({"hit_in": 1}, 60, s.width)),
-    ]
-    if view in (5, 6):
-        incoming = view == 6
-        d.headers[0] = ("武器类别", 33)
+    if view != TYPE_VIEW:
+        d.series = [
+            ("输出", BLUE, s.series({"hit_out": 1}, 60, s.width)),
+            ("承伤", RED, s.series({"hit_in": 1}, 60, s.width)),
+        ]
+    if view in (5, 6, TYPE_VIEW):
+        incoming = view != 5
+        types = view == TYPE_VIEW
+        d.headers[0] = ("命中属性与比例" if types else "武器类别", 33)
+        if types:
+            d.headers[1] = ("伤害 HP", 15)
         d.headers[-1] = ("伤害占比", 16)
-        for g in group_damage(s.events, incoming=incoming):
+        for g in group_damage(s.events, "type" if types else "class", incoming=incoming):
             d.rows.append(
                 [
-                    g.name,
-                    fmt(g.total, digits=0),
+                    (g.name, profile_color(g.name)) if types else g.name,
+                    total_text(g.total) if types else fmt(g.total, digits=0),
                     (rate(g.total / s.width), RED if incoming else BLUE),
                     str(g.hits),
                     str(g.misses),
                     g.share(s.sums["hit_in" if incoming else "hit_out"]),
                 ]
             )
+        if types:
+            d.title = "承伤类型"
+            d.note = f"近 {s.width} 秒承伤 {fmt(s.incoming)} DPS    ·    {TYPE_ACTIONS}{TYPE_HINT}"
+            return d
         if incoming:
             d.note = (
-                f"承伤 {fmt(s.incoming)} DPS    ·    被毁电 {fmt(s.in_neut_use.actual / s.width)} GJ/s"
-                f"（{s.in_neut_use.actual:g} GJ）    ·    对方毁电效率 {s.in_neut_use.efficiency}"
+                f"承伤 {fmt(s.incoming)} DPS    ·    被毁电轮均 {round_text(s.neut_in, ' GJ/s')}"
+                f"（近 {s.width} 秒 {s.in_neut_use.actual:g} GJ）    ·    对方毁电效率 {s.in_neut_use.efficiency}"
                 "    ·    双击分类查看攻击者、舰型和伤害。"
             )
             return d
-        neut = s.sums["neut_out"]
         d.note = (
-            f"输出 {fmt(s.dps)} DPS    ·    对外毁电 {fmt(neut / s.width)} GJ/s（{neut:g} GJ）"
+            f"输出 {fmt(s.dps)} DPS    ·    对外毁电轮均 {round_text(s.neut_out, ' GJ/s')}"
+            f"（近 {s.width} 秒 {s.neut_use.actual:g} GJ）"
             f"    ·    估计毁电效率 {s.neut_use.efficiency}    ·    双击分类查看目标、舰型和伤害。"
         )
         return d

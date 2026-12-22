@@ -1,4 +1,4 @@
-# FleetScope 1.4.0 · Rufa 配装同步
+# FleetScope 2.0.0b4 · Rufa 配装同步
 
 ## 先试一套配装
 

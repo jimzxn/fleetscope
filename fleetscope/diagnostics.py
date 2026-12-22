@@ -50,16 +50,17 @@ def field_report(state: Snapshot, live: bool) -> dict:
         }
     if not state.enabled:
         return report
+    report["rate_basis"] = {"repairs": "last_completed_round", "neutralizers": "last_completed_round"}
     report["window"] = {
         "net_gj_s": state.net,
-        "out_neut_gj_s": state.neut_use.actual / state.width,
+        "out_neut_gj_s": state.neut_out,
         "out_neut_count": state.neut_use.attempts,
         "out_neut_zero": state.neut_use.zeros,
         "out_neut_reference_gj": state.neut_use.possible if state.neut_use.percent is not None else None,
         "out_neut_efficiency_pct": round(state.neut_use.percent, 4)
         if state.neut_use.percent is not None
         else None,
-        "in_neut_gj_s": state.in_neut_use.actual / state.width,
+        "in_neut_gj_s": state.neut_in,
         "in_neut_count": state.in_neut_use.attempts,
         "in_neut_zero": state.in_neut_use.zeros,
         "in_neut_reference_gj": state.in_neut_use.possible if state.in_neut_use.percent is not None else None,

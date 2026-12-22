@@ -6,11 +6,12 @@ import os
 
 import pytest
 from PySide6.QtCore import QEvent, QEventLoop, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QWheelEvent
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from fleetscope import window as shell
+from fleetscope.damage_types import type_totals
 from fleetscope.dialogs import Library
 from fleetscope.events import TIME_FMT, utc
 from fleetscope.profiles import Settings
@@ -214,7 +215,8 @@ def test_gap_filter_multicharacter_and_detail_peaks(offline, app):
     d = Breakdown(v.series, v.view, v)
     d.show()
     app.processEvents()
-    assert d.combo.currentIndex() == 1 and d.grid.rowCount() == 3
+    assert d.combo.currentIndex() == 1 and d.grid.rowCount() == 5
+    assert sum(int(d.grid.item(i, 2).text().replace(",", "")) for i in range(5)) == v.view.stats[1].total
     d.combo.setCurrentIndex(5)
     assert d.grid.rowCount() == 7
     d.event_selected(0, 1)
@@ -390,6 +392,134 @@ def test_incoming_card_direction_switch_and_nested_ship_table(offline, app):
     assert v.pin == 191 and (v.view.start, v.view.end) == (130, 230)
     d.peak.click()
     assert d.locate == v.view.stats[1].peak_offset
+
+
+def test_type_histogram_card_selection_and_sources(offline, app):
+    v = offline.review
+    v.select(130, 230)
+    card = v.metrics[1]
+    expected = {"电磁": 11162.2, "热能": 9307.8, "动能": 7637, "爆炸": 38517, "混合": 6291, "未分类": 3227}
+    assert card.types.isVisible() and "50.6%" in card.types.toolTip()
+    assert "含估算 5,034.8 HP" in card.types.toolTip()
+    assert type_totals(card.types.profiles) == expected
+    v.set_smoothing(1)
+    assert type_totals(card.types.profiles) == expected
+    previous = v.chart.visible
+    opened = []
+
+    def read_dialog():
+        d = app.activeModalWidget()
+        if d:
+            try:
+                opened.append((d.combo.currentData(), d.type_chart.isVisible(), d.type_chart.amounts))
+            finally:
+                d.reject()
+
+    QTimer.singleShot(30, read_dialog)
+    QTest.mouseClick(card.types, CLICK)
+    assert opened == [("in_type", True, expected)] and previous == v.chart.visible
+    d = Breakdown(v.series, v.view, v, "in_type")
+    d.show()
+    app.processEvents()
+    assert d.lane == 1 and d.grid.rowCount() == 8 and not d.grid.verticalScrollBar().isVisible()
+    assert d.grid.item(0, 0).text() == "爆炸"
+    assert sum(int(d.grid.item(i, 1).text()) for i in range(8)) == 51
+    assert sum(int(d.grid.item(i, 3).text().replace(",", "")) for i in range(8)) == 76142
+    assert not d.type_chart.grab().isNull()
+    peer = d.peer_dialog(0)
+    assert peer.by == "type" and peer.incoming and peer.grid.rowCount() == 3
+    assert sum(int(peer.grid.item(i, 4).text().replace(",", "")) for i in range(3)) == 38517
+    peer.close()
+    d.resize(650, 370)
+    app.processEvents()
+    assert d.grid.geometry().bottom() < d.type_chart.y()
+    assert d.type_chart.geometry().bottom() < d.note.y()
+    d.switch_type.click()
+    assert d.combo.currentData() == "in_class" and d.mix.isVisible() and not d.type_chart.isVisible()
+    d.switch_type.click()
+    assert d.type_chart.isVisible() and d.mix.isHidden()
+    d.combo.setCurrentIndex(d.combo.findData("class"))
+    assert d.switch_type.isHidden() and d.type_chart.isHidden()
+    d.close()
+    v.combined.click()
+    assert card.types.profiles.total() == v.view.stats[1].total > sum(expected.values())
+    v.combined.click()
+    v.select(1, 1)
+    assert not card.types.profiles and "无承伤" in card.types.toolTip()
+    d = Breakdown(v.series, v.view, v, "in_type")
+    assert d.grid.rowCount() == 0 and not d.type_chart.amounts and not d.peak.isEnabled()
+    d.close()
+
+
+def test_click_thermal_bar_preserves_hit_rows_and_separates_estimated_hp(offline, app, monkeypatch):
+    v = offline.review
+    v.select(130, 230)
+    d = Breakdown(v.series, v.view, v, "in_type")
+    d.show()
+    app.processEvents()
+    chart = d.type_chart
+    assert chart.estimated == pytest.approx({"电磁": 3760.2, "热能": 5034.8, "动能": 3792})
+    assert "激光炮" in chart.toolTip() and "混合炮" in chart.toolTip()
+    assert "斜纹" in d.note.text()
+    seen = []
+
+    def capture(dialog):
+        grid = dialog.grid
+        seen.append(
+            (
+                dialog.by,
+                dialog.name,
+                dialog.info.text(),
+                [
+                    (grid.item(i, 0).text(), grid.item(i, 3).text(), grid.item(i, 4).text())
+                    for i in range(grid.rowCount())
+                ],
+            )
+        )
+        return 0
+
+    monkeypatch.setattr(DamagePeers, "exec", capture)
+    left, step = chart.slots()
+    heat = QPoint(round(left + step * 1.5), chart.height() - 32)
+    QTest.mouseClick(chart, CLICK, pos=QPoint(heat.x(), 10))
+    QTest.mouseClick(chart, Qt.MouseButton.RightButton, pos=heat)
+    assert not seen
+    # Offscreen QTest.mouseMove targets the first overlapping top-level window.
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(heat),
+        QPointF(chart.mapToGlobal(heat)),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    app.sendEvent(chart, move)
+    assert chart.hover == 1
+    QTest.mouseClick(chart, CLICK, pos=heat)
+    assert len(seen) == 1
+    by, name, info, rows = seen[0]
+    assert (by, name) == ("element", "热能") and "含估算 5,034.8 HP" in info
+    assert rows == [
+        ("Echo Arc", "0", "4,273"),
+        ("Silver Wake", "2,528", "2,528"),
+        ("Halo", "2,506.8", "2,506.8"),
+    ]
+    assert "9,307.8 HP" in info and "关联命中 13" in info
+    laser = next(i for i in range(d.grid.rowCount()) if "激光炮" in d.grid.item(i, 0).text())
+    direct = d.peer_dialog(laser)
+    assert direct.by == "type" and direct.grid.item(0, 4).text() == "6,267"
+    direct.close()
+    d.close()
+    v.combined.click()
+    d = Breakdown(v.series, v.view, v, "in_type")
+    combined = d.damage_dialog("element", "热能")
+    assert combined.pilot.count() == 4
+    combined.pilot.setCurrentText("白隼")
+    assert combined.info.text() == info
+    combined.pilot.setCurrentText("玄石")
+    assert combined.grid.rowCount() == 0
+    combined.close()
+    d.close()
 
 
 def test_combined_damage_peers_and_neutralizer_table(offline, app):
@@ -638,7 +768,7 @@ def test_load_snapshot_switch_library_and_return(offline, tmp_path, app):
     v = w.review
     assert len(v.shown) == 2 and v.series.fight.pilot == "Test Pilot"
     assert v.series.fight.system == "System A"
-    assert v.metrics[2].value.mean == 112.5
+    assert v.metrics[2].value.mean is None and v.metrics[2].value.total == 225
     assert not v.combined.isVisible()
     v.list.setCurrentRow(0)
     assert v.view.duration == 1

@@ -81,7 +81,7 @@ def test_gap_and_calibration_privacy(tmp_path):
         s = ingest(r, f, NOW + i + 0.25)
     report = field_report(s, True)
     assert report["log_timestamp_to_detection_seconds"]["p95"] == 0.25
-    assert report["window"]["received_hp_s"] == 12
+    assert report["window"]["received_hp_s"] == 20
     text = json.dumps(report)
     assert all(
         word not in text

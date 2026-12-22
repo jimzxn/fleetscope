@@ -50,6 +50,12 @@ def review_demo() -> Replay:
     for k in logs:
         gate(k, -26, "Nera", "Vesper")
 
+    missiles = (
+        "Mjolnir Heavy Assault Missile",
+        "Scourge Heavy Assault Missile",
+        "Inferno Heavy Assault Missile",
+        "Heavy Assault Missile",  # A generic name leaves the damage type unknown.
+    )
     for t in range(241):
         # Four waves with different response delays and an interruption to remote reps.
         attack = (
@@ -73,10 +79,15 @@ def review_demo() -> Replay:
                 t // 8 % 3
             ]
             weapon = {
-                "Echo Arc": "Heavy Assault Missile",
+                "Echo Arc": missiles[t // 24 % len(missiles)],
                 "Red Shift": "425mm AutoCannon II",
                 "Ion Lance": "Warrior II",
             }[foe]
+            # Distinct turret profiles share thermal damage with the missiles.
+            if foe == "Red Shift" and t % 8 == 2:
+                foe, hull, weapon = "Halo", "Zealot", "Heavy Pulse Laser II"
+            elif foe == "Red Shift" and t % 8 == 4:
+                foe, hull, weapon = "Silver Wake", "Eagle", "250mm Railgun II"
             emit(
                 owner,
                 t,
@@ -122,7 +133,7 @@ def review_demo() -> Replay:
                 "hit_in",
                 sent * rng.uniform(1.3, 4.4),
                 "Echo Arc",
-                "Heavy Assault Missile",
+                "Scourge Heavy Assault Missile",
                 "Muninn",
             )
         if t % 2 == 1 and 16 < t < 222:

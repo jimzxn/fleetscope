@@ -50,20 +50,21 @@ def test_incoming_positive_magnitude_signed_once_and_csv(tmp_path):
     series = timeline(s)
     v = series.select(window=2)
     assert [x.total for x in v.stats[NET:]] == [-144, 40, 230]
-    assert list(v.curves[IN_NEUT]) == [100, 115, 15]
+    assert list(v.curves[IN_NEUT]) == [200, 0, 0]
+    assert v.stats[IN_NEUT].mean == 200 and v.stats[IN_NEUT].covered == 1
     assert list(v.curves[NET]) == [-100, -72, 28]
     assert v.in_neut_use == IncomingNeutUse(230, 430, 3, 1)
     assert list(series.in_neut_count) == [0, 1, 3, 3]
     cut = series.select(1, 1, window=2)
     assert cut.in_neut_use == IncomingNeutUse(30, 230, 2, 1)
-    assert cut.stats[IN_NEUT].total == 30 and cut.stats[IN_NEUT].peak == 115
+    assert cut.stats[IN_NEUT].total == 30 and cut.stats[IN_NEUT].mean is None
     assert cut.stats[NEUT].total == 0
     assert series.breakdown(cut, IN_NEUT, by_module=True) == [("Medium II", 2, 30)]
     assert len(series.module_groups(v, CAP_MODULES)) == 6
     x = snapshot(s.pilot, s, Pilot(), T + 1, 2)
     assert x.in_neut_use == v.in_neut_use and x.net == -72
     report = field_report(x, False)
-    assert report["window"]["in_neut_gj_s"] == 115
+    assert report["window"]["in_neut_gj_s"] == 200
     assert report["window"]["in_neut_efficiency_pct"] == pytest.approx(100 * 230 / 430, abs=1e-4)
     assert sum(row.get("net_gj", 0) for row in report["active_seconds"]) == -144
     assert sum(row.get("in_neut_gj", 0) for row in report["active_seconds"]) == 230
@@ -80,7 +81,7 @@ def test_incoming_positive_magnitude_signed_once_and_csv(tmp_path):
         "window_in_neut_reference_gj",
         "window_in_neut_efficiency_pct",
     ]
-    assert [float(x) for x in list(row.values())[59:65]] == [30, 115, 2, 3, 1, 430]
+    assert list(row.values())[59:65] == ["30.0", "", "2", "3", "1", "430.0"]
     assert float(row["window_in_neut_efficiency_pct"]) == pytest.approx(100 * 230 / 430)
     assert float(row["external_net_gj"]) == 56 and float(row["out_neut_gj"]) == 0
     for private in ("Ace", "Curse", "Medium II", "Bhaalgorn", "private.txt", "Nos I"):
@@ -116,7 +117,10 @@ def test_module_then_peer_and_reverse_use_the_same_selection_and_history():
         ("Small I", 45, 45),
     ]
     x = snapshot(s.pilot, s, Pilot(), T + 2, 2)
-    assert snapshot_group(x, "neut_out", "MEDIUM ii", 2).details() == main.details()
+    live = snapshot_group(x, "neut_out", "MEDIUM ii", 2)
+    assert [(g.name, g.use) for g in live.details()] == [(g.name, g.use) for g in main.details()]
+    assert live.rate(2) == 60  # A's prior round closed at second 2
+    assert main.rate(2) == 45  # A covers second 1, B in the Curse covers second 2
     assert snapshot_group(x, "neut_in", "Medium II", 2).use.actual == 500
     assert snapshot_group(x, "neut_other", "Medium II", 2) is None
     assert snapshot_group(x, "neut_out", "unknown", 2) is None

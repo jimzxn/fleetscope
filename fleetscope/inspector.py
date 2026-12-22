@@ -44,6 +44,7 @@ from .style import (
     pen,
     rate,
 )
+from .type_chart import TypeChart
 
 
 class Combo(QComboBox):
@@ -174,7 +175,8 @@ class Plot(QWidget):
                     EN,
                 )
             else:
-                drawtext(p, QRectF(0, h - 23, w, 20), f"{self.width_sec} 秒滑动均值", DIM, 11, False, CENTER)
+                caption = d.series_label or f"{self.width_sec} 秒滑动均值"
+                drawtext(p, QRectF(0, h - 23, w, 20), caption, DIM, 11, False, CENTER)
         finally:
             p.end()
 
@@ -356,6 +358,7 @@ class Inspector(QFrame):
                 "承伤 · 按来源",
                 "输出 · 伤害分类",
                 "承伤 · 伤害分类",
+                "承伤 · 伤害类型",
             ],
             151,
         )
@@ -376,6 +379,10 @@ class Inspector(QFrame):
         main.setSpacing(0)
         self.plot = Plot()
         main.addWidget(self.plot, 31)
+        self.type_chart = TypeChart()
+        self.type_chart.element_clicked.connect(lambda name: self.damage_selected.emit(name, True, "element"))
+        self.type_chart.hide()
+        main.addWidget(self.type_chart, 31)
         main.addWidget(line(True))
         self.stack = QStackedWidget()
         self.table = Grid()
@@ -402,9 +409,13 @@ class Inspector(QFrame):
             self.module_selected.emit(*module)
             return
         view = self.damage.currentIndex()
-        if self.tabs.checkedId() == 3 and view in (1, 3, 5, 6):
-            by = {1: "weapon", 3: "quality"}.get(view, "class")
-            self.damage_selected.emit(index.siblingAtColumn(0).data(), view == 6, by)
+        if self.tabs.checkedId() == 3 and view in (1, 3, 5, 6, details.TYPE_VIEW):
+            by = {1: "weapon", 3: "quality", details.TYPE_VIEW: "type"}.get(view, "class")
+            self.damage_selected.emit(index.siblingAtColumn(0).data(), view in (6, details.TYPE_VIEW), by)
+
+    def show_damage_types(self):
+        self.damage.setCurrentIndex(details.TYPE_VIEW)
+        self.select_tab(3)
 
     def select_tab(self, index):
         self.tabs.button(index).setChecked(True)
@@ -475,6 +486,11 @@ class Inspector(QFrame):
             d = details.repairs(s, a, incoming=self.rep_direction.currentIndex() == 1)
         else:
             d = details.damage(s, a, self.damage.currentIndex())
+        types = s.enabled and tab == 3 and self.damage.currentIndex() == details.TYPE_VIEW
+        self.plot.setVisible(not types)
+        self.type_chart.setVisible(types)
+        if types:
+            self.type_chart.assign(s.damage_types, s.width)
         self.plot.data = d
         self.plot.now = s.now
         self.plot.width_sec = s.width

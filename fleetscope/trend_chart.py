@@ -36,7 +36,7 @@ from .style import (
     rate,
     tone,
 )
-from .trends import ALL_LANES, CAP_LANES, IN_NEUT, NAMES, NET, NEUT, UNITS, Interval, Series
+from .trends import ALL_LANES, CAP_LANES, IN_NEUT, NAMES, NET, NEUT, ROUND_LANES, UNITS, Interval, Series
 
 PALETTE = (BLUE, RED, AQUA, LILAC, AMBER, PINK, "#bcdb7d")
 WEAPON_COLORS = {
@@ -97,7 +97,7 @@ def samples(values, pixels):
             yield last - 1, values[last - 1]
 
 
-def _line(p, box, values, color, top, width=2.1, fill=0, signed=False, *, dashed=False):
+def _line(p, box, values, color, top, width=2.1, fill=0, signed=False, *, dashed=False, coverage=None):
     zero = box.center().y() if signed else box.bottom()
     scale = (zero - box.top()) / top
     p.setRenderHint(AA)
@@ -110,11 +110,30 @@ def _line(p, box, values, color, top, width=2.1, fill=0, signed=False, *, dashed
     dx = box.width() / (len(values) - 1)
     x0 = box.left()
     path = QPainterPath()
-    path.moveTo(x0, zero - scale * values[0])
-    for i, number in samples(values, max(1, int(box.width()))):
-        if i:
-            path.lineTo(x0 + i * dx, zero - scale * number)
-    if fill and dx >= 0.8:
+    points = samples(values, max(1, int(box.width())))
+    if coverage is None:
+        path.moveTo(x0, zero - scale * values[0])
+        for i, number in points:
+            if i:
+                path.lineTo(x0 + i * dx, zero - scale * number)
+    else:
+        # Hold each round's rate constant until the next start. Break the
+        # stroke in uncovered gaps instead of implying a measured zero.
+        previous = None
+        for i, number in points:
+            x = x0 + i * dx
+            if previous is not None:
+                path.lineTo(x, previous)
+            if coverage[i]:
+                y = zero - scale * number
+                if previous is None:
+                    path.moveTo(x, y)
+                else:
+                    path.lineTo(x, y)
+                previous = y
+            else:
+                previous = None
+    if coverage is None and fill and dx >= 0.8:
         area = QPainterPath(path)
         area.lineTo(box.right(), zero)
         area.lineTo(box.left(), zero)
@@ -420,9 +439,15 @@ class TrendChart(QWidget):
                     self.top,
                     2.3 if j in (1, 2) else 1.9,
                     44 if j in (1, 2) else 14,
+                    coverage=v.coverage.get(j),
                 )
         if not maximum and not self.cap_lanes:
-            drawtext(p, main, "区间内无已选曲线的数值记录", MUTED, 13, False, CENTER)
+            message = "区间内无已选曲线的数值记录"
+            if any(j in ROUND_LANES and v.stats[j].total and not v.stats[j].covered for j in self.visible):
+                message = "未见下一轮，已计入总量"
+            elif any(j in ROUND_LANES and v.stats[j].covered for j in self.visible):
+                message = "所选曲线在此区间内的速率为零"
+            drawtext(p, main, message, MUTED, 13, False, CENTER)
         for j in self.cap_lanes:
             _line(
                 p,
@@ -434,6 +459,7 @@ class TrendChart(QWidget):
                 35,
                 self.cap_signed,
                 dashed=j == IN_NEUT and NEUT in self.cap_lanes,
+                coverage=v.coverage.get(j),
             )
 
     def _cursor(self, p):
@@ -495,7 +521,16 @@ class TrendChart(QWidget):
             totals = self.series.damage_totals(offset - v.window + 1, offset, incoming=class_lane == 1)
             damage = sorted(((k, n / v.window) for k, n in totals.items() if n), key=lambda item: -item[1])
         rows = len(self.visible) + bool(lines)
-        inline = rows + len(efficiencies) > (self.height() - 46) // 17
+        room = (self.height() - 46) // 17
+        terms = {}
+        for lane in self.visible:
+            if lane in ROUND_LANES and v.coverage[lane][i]:
+                terms[lane] = self.series.round_terms(lane, offset)
+        if rows + len(terms) + bool(damage) <= room:
+            rows += len(terms)
+        else:
+            terms.clear()
+        inline = rows + len(efficiencies) + bool(damage) > room
         width = min(261 if inline else 225, self.width() - 15)
         if not inline:
             rows += len(efficiencies)
@@ -518,14 +553,16 @@ class TrendChart(QWidget):
         drawtext(p, txt, "+" + clock(offset), MUTED, 12, False, RIGHT, NUM)
         for lane in self.visible:
             txt.translate(0, spacing)
-            caption = NAMES[lane]
+            caption = NAMES[lane] + ("轮均" if lane in ROUND_LANES else "")
             if inline and lane in efficiencies:
                 caption += "  " + efficiencies[lane]
             drawtext(p, txt, caption, PALETTE[lane], 12, True)
             drawtext(
                 p,
                 txt,
-                fmt(v.curves[lane][i], sign=lane == NET) + "  " + UNITS[lane],
+                fmt(v.rate_at(lane, offset), sign=lane == NET, digits=2 if lane in ROUND_LANES else 1)
+                + "  "
+                + UNITS[lane],
                 WHITE,
                 13,
                 True,
@@ -537,6 +574,17 @@ class TrendChart(QWidget):
                     txt.translate(0, spacing)
                     drawtext(p, txt, "   ·  " + name, MUTED, 12)
                     drawtext(p, txt, fmt(value) + "  DPS", MUTED, 12, False, RIGHT, NUM)
+            if lane in terms:
+                parts = terms[lane]
+                txt.translate(0, spacing)
+                if len(parts) == 1:
+                    amount, seconds = parts[0]
+                    unit = "GJ" if lane in CAP_LANES else "HP"
+                    explanation = f"{amount:,.2f}".rstrip("0").rstrip(".") + f" {unit} ÷ {seconds} 秒"
+                else:
+                    explanation = f"{len(parts)} 组分别计时后相加"
+                drawtext(p, txt, "   ·  本轮", MUTED, 12)
+                drawtext(p, txt, explanation, MUTED, 12, False, RIGHT)
         if not inline:
             for lane, pct in efficiencies.items():
                 txt.translate(0, spacing)
@@ -681,7 +729,16 @@ class Overview(QWidget):
                         below.setTop(above.bottom() + 3)
                     top = max((self.view.stats[j].peak for j in lanes), default=1)
                     for lane in lanes:
-                        _line(q, above, self.view.curves[lane], PALETTE[lane], top, 1.1, 70)
+                        _line(
+                            q,
+                            above,
+                            self.view.curves[lane],
+                            PALETTE[lane],
+                            top,
+                            1.1,
+                            70,
+                            coverage=self.view.coverage.get(lane),
+                        )
                     cap_top = max((abs(self.view.stats[j].peak) for j in power), default=1)
                     for lane in power:
                         _line(
@@ -694,6 +751,7 @@ class Overview(QWidget):
                             45,
                             NET in power,
                             dashed=lane == IN_NEUT and NEUT in power,
+                            coverage=self.view.coverage.get(lane),
                         )
                 finally:
                     q.end()

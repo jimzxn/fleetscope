@@ -1,7 +1,8 @@
-"""Fixed-order, low-motion fleet board with a dense HUD mode."""
+"""Fleet board with user-ordered rows and metrics, plus a dense HUD mode."""
 
 from __future__ import annotations
 
+from collections import Counter
 from html import escape
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, Signal
@@ -39,27 +40,62 @@ from .style import (
     sign_color,
     tone,
 )
+from .type_chart import TYPE_HINT, paint_type_bars, type_key, type_tip
 
+REPAIR_HINT = (
+    "同一对象、舰型、修理类型和模块的同秒修量合为一轮。\n"
+    "上一轮总量除以两轮开始的间隔，结果最多保留一个轮长。\n"
+    "首轮等待下一轮，合计只加已算出的速率。"
+)
 HEADINGS = [
-    ("角色 / 配装", "按住拖动排序", "右键管理别名、分组、固定显示和配装。行序不会随数据变化。"),
+    ("角色 / 配装", "拖动角色行排序", "右键管理别名、分组、固定显示和配装。行序不会随数据变化。"),
     ("外部净电", "GJ/s", "收到传电 + 主动吸回 − 被吸电 − 受到中和。对外传电与中和单列。"),
     ("余量 · 估", "GJ/s", "峰值回电 − 当前模式持续耗电 + 外部净电。负值代表峰值仍不足。"),
     ("近期电子战", "个人事件", "优先显示最新受到的事件。反跳只记录尝试，不推断持续时间。"),
-    ("给修", "HP/s", "对外甲修与盾修的日志修量之和除以窗口秒数。"),
+    ("给修", "轮均 HP/s", "对外遥修按目标分别计算。\n" + REPAIR_HINT),
     (
         "给修有效率",
         "同类峰值 · 估",
         "实际给修 ÷ 每笔同类最高修量之和。按当前角色、会话、甲盾和模块分别标定，零修计次。",
     ),
-    ("收修", "HP/s", "收到的盾修与甲修之和除以窗口秒数。"),
+    ("收修", "轮均 HP/s", "收到遥修按来源分别计算。\n" + REPAIR_HINT),
     ("输出", "DPS", "窗口内实际打出的伤害除以窗口秒数。"),
     ("承伤", "DPS", "窗口内收到的伤害除以窗口秒数。"),
+    ("承伤类型", "", "电磁、热能、动能、爆炸、混合、未分类。柱高表示各类承伤 HP 占比。\n" + TYPE_HINT),
     ("兑现率 · 估", "实伤 / 纸面", "输出 DPS ÷ 配装纸面 DPS。受抗性、换弹、停火等影响，可超过 100%。"),
 ]
-SHORT = ["角色", "净电", "余量", "电子战", "给修", "有效率", "收修", "输出", "承伤", "兑现"]
-WEIGHTS = [182, 100, 90, 177, 90, 97, 82, 88, 88, 96]
-MINI = [131, 68, 65, 120, 62, 65, 62, 61, 61, 65]
+SHORT = ["角色", "净电", "余量", "电子战", "给修", "有效率", "收修", "输出", "承伤", "承伤类型", "兑现"]
+WEIGHTS = [174, 96, 88, 166, 89, 96, 82, 85, 85, 124, 93]
+MINI = [123, 67, 62, 115, 60, 64, 60, 59, 59, 91, 63]
+TYPE_COL = 9
 SERIES = {1: CAP_WEIGHTS, 4: dict.fromkeys(REPAIRS_OUT, 1), 7: {"hit_out": 1}, 8: {"hit_in": 1}}
+NUMERIC = {
+    1: ("net", None),
+    2: ("margin", None),
+    4: ("rep_out", AQUA),
+    5: ("efficiency", AQUA),
+    6: ("rep_in", WHITE),
+    7: ("dps", BLUE),
+    8: ("incoming", RED),
+    10: ("apply", LILAC),
+}
+
+
+def metric_text(s: Snapshot, j: int, mini=False) -> tuple[str, str]:
+    """Display an enabled pilot's numeric metric in the table or collapsed view."""
+    attr, color = NUMERIC[j]
+    n = getattr(s, attr)
+    if color is None:
+        return fmt(n, True), sign_color(n)
+    if n is None:
+        return ("待下轮" if j in (4, 6) else "—"), DIM
+    if j in (4, 6):
+        value = rate(n, 1 if mini else 2)
+    elif j in (5, 10):
+        value = fmt(n, digits=0 if mini else 1) + "%"
+    else:
+        value = rate(n, 0 if mini else 1)
+    return value, color if n else MUTED
 
 
 class BoardHeading(QWidget):
@@ -74,19 +110,44 @@ class BoardHeading(QWidget):
         p = QPainter(self)
         try:
             p.fillRect(self.rect(), QColor("#152230"))
-            for j, (x, w) in enumerate(self.owner.spans()):
+            spans = self.owner.spans()
+            for index, j in enumerate(self.owner.columns):
+                x, w = spans[j]
+                if index == self.owner.column_from:
+                    p.fillRect(x, 0, w, self.height(), tone(AQUA, 35))
                 align = LEFT if j in (0, 3) else CENTER
                 mini = self.owner.mini
                 pad = (9 if mini else 15) if j == 0 else 9 if j == 3 else 1
-                if mini:
+                if j == TYPE_COL:
+                    height = 16 if mini else 23
                     drawtext(
-                        p, QRectF(x + pad, 0, w - pad - 1, self.height()), SHORT[j], MUTED, 12, False, align
+                        p,
+                        QRectF(x, 0 if mini else 4, w, height),
+                        SHORT[j] if mini else HEADINGS[j][0],
+                        MUTED if mini else "#b7c8d7",
+                        11 if mini else 13,
+                        not mini,
+                        CENTER,
+                    )
+                    type_key(p, QRectF(x + 3, height, w - 6, self.height() - height - 2))
+                elif mini:
+                    title = SHORT[j]
+                    if j in (7, 8) and w >= 62:
+                        title += " DPS"
+                    drawtext(
+                        p, QRectF(x + pad, 0, w - pad - 1, self.height()), title, MUTED, 12, False, align
                     )
                 else:
-                    drawtext(
-                        p, QRectF(x + pad, 4, w - pad - 1, 22), HEADINGS[j][0], "#b7c8d7", 13, True, align
-                    )
+                    title = HEADINGS[j][0]
+                    if j == 10 and w < 73:
+                        title = "兑现率·估"
+                    drawtext(p, QRectF(x + pad, 4, w - pad - 1, 22), title, "#b7c8d7", 13, True, align)
                     drawtext(p, QRectF(x + pad, 24, w - pad - 1, 18), HEADINGS[j][1], MUTED, 11, False, align)
+            target = self.owner.column_drop
+            if target >= 0 and target != self.owner.column_from:
+                x, w = spans[self.owner.columns[target]]
+                edge = x + w - 2 if target > self.owner.column_from else x
+                p.fillRect(edge, 0, 2, self.height(), QColor(AQUA))
         finally:
             p.end()
 
@@ -95,7 +156,10 @@ class Board(QWidget):
     selected = Signal(str)
     context = Signal(str, QPoint)
     reorder = Signal(str, str)
+    columns_changed = Signal(list)
+    columns_requested = Signal(QPoint)
     activated = Signal(str)
+    types_activated = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -103,12 +167,15 @@ class Board(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName("角色战斗状态，方向键选择，回车查看详情，右键设置")
         self.rows: list[Snapshot] = []
+        self.total_types = Counter()
         self.profiles: dict[str, Pilot] = {}
         self.chosen = ""
         self.mini = False
         self.hover = -1
         self.drag_from = -1
         self.drop = -1
+        self.columns = list(range(len(HEADINGS)))
+        self.column_from = self.column_drop = -1
         self.origin = QPoint()
         self._curves = {}
         self.head = 47
@@ -125,8 +192,26 @@ class Board(QWidget):
     def scroll_heading(self, value):
         self.heading.move(0, value)
 
+    def set_columns(self, columns: list[int]):
+        """Visible logical column IDs, in display order with the pilot fixed first."""
+        if columns == self.columns:
+            return
+        self.columns = columns.copy()
+        self._refresh_curves()
+        self._end_column_drag()
+        self.update()
+
+    def _end_column_drag(self):
+        self.column_from = self.column_drop = -1
+        self.unsetCursor()
+        self.heading.update()
+
     def set_rows(self, rows: list[Snapshot], profiles: dict[str, Pilot], chosen: str, mini: bool):
         self.rows = rows
+        self.total_types.clear()
+        for s in rows:
+            if s.enabled:
+                self.total_types.update(s.damage_types)
         self.profiles = profiles
         self.chosen = chosen
         self.mini = mini
@@ -137,25 +222,33 @@ class Board(QWidget):
         if self.height() != height:
             self.setFixedHeight(height)
         self.heading.resize(self.width(), self.head)
+        self._refresh_curves()
+        self.update()
+
+    def _refresh_curves(self):
         self._curves = {}
-        if not mini:
-            for i, s in enumerate(rows):
+        if not self.mini:
+            for i, s in enumerate(self.rows):
                 if not s.enabled:
                     continue
                 for col, kinds in SERIES.items():
-                    self._curves[i, col] = s.series(kinds, 40, s.width)
-        self.update()
+                    if col in self.columns:
+                        self._curves[i, col] = s.series(kinds, 40, s.width)
 
     def spans(self):
+        """Return (left, width) by logical ID. Hidden columns have zero width."""
         weights = MINI if self.mini else WEIGHTS
-        w = self.width() / sum(weights)
+        w = self.width() / sum(weights[j] for j in self.columns)
         x = 0
-        result = []
-        for length in weights:
+        result = [(0, 0)] * len(weights)
+        for j in self.columns:
             left = round(x)
-            x += length * w
-            result.append((left, round(x) - left))
+            x += weights[j] * w
+            result[j] = (left, round(x) - left)
         return result
+
+    def column_at(self, x):
+        return next((j for j, (left, w) in enumerate(self.spans()) if left <= x < left + w), 0)
 
     def index(self, y):
         if y < self.heading.y() + self.head:
@@ -165,6 +258,17 @@ class Board(QWidget):
 
     def mousePressEvent(self, event):
         pos = event.position().toPoint()
+        if self.heading.geometry().contains(pos):
+            if event.button() == Qt.MouseButton.RightButton:
+                self.columns_requested.emit(event.globalPosition().toPoint())
+            elif event.button() == Qt.MouseButton.LeftButton and len(self.columns) > 2:
+                col = self.column_at(pos.x())
+                if col:
+                    self.column_from = self.columns.index(col)
+                    self.origin = pos
+                    self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                    self.heading.update()
+            return
         idx = self.index(pos.y())
         if idx < 0:
             return
@@ -179,6 +283,16 @@ class Board(QWidget):
 
     def mouseMoveEvent(self, event):
         pos = event.position().toPoint()
+        if self.column_from >= 0:
+            if not event.buttons() & Qt.MouseButton.LeftButton:
+                self._end_column_drag()
+            elif self.column_drop >= 0 or abs(pos.x() - self.origin.x()) >= QApplication.startDragDistance():
+                col = self.column_at(max(0, min(pos.x(), self.width() - 1)))
+                target = max(1, self.columns.index(col))
+                if target != self.column_drop:
+                    self.column_drop = target
+                    self.heading.update()
+            return
         idx = self.index(pos.y())
         if (
             self.drag_from >= 0
@@ -187,6 +301,8 @@ class Board(QWidget):
         ):
             self.drop = idx
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif self.heading.geometry().contains(pos) and len(self.columns) > 2 and self.column_at(pos.x()):
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
         else:
             self.setCursor(Qt.CursorShape.PointingHandCursor if idx >= 0 else Qt.CursorShape.ArrowCursor)
         if self.hover != idx or self.drag_from >= 0:
@@ -194,6 +310,18 @@ class Board(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.column_from >= 0:
+            source, target = self.column_from, self.column_drop
+            if target >= 0 and source != target:
+                columns = self.columns.copy()
+                columns.insert(target, columns.pop(source))
+                self.set_columns(columns)
+                self.columns_changed.emit(columns)
+            else:
+                self._end_column_drag()
+            return
         if (
             0 <= self.drop < len(self.rows)
             and 0 <= self.drag_from < len(self.rows)
@@ -207,7 +335,11 @@ class Board(QWidget):
     def mouseDoubleClickEvent(self, event):
         idx = self.index(event.position().y())
         if idx >= 0:
-            self.activated.emit(self.rows[idx].pilot)
+            x, w = self.spans()[TYPE_COL]
+            if x <= event.position().x() < x + w and event.button() == Qt.MouseButton.LeftButton:
+                self.types_activated.emit(self.rows[idx].pilot)
+            else:
+                self.activated.emit(self.rows[idx].pilot)
 
     def keyPressEvent(self, event):
         keys = [s.pilot for s in self.rows]
@@ -230,9 +362,14 @@ class Board(QWidget):
         if event.type() == QEvent.Type.ToolTip:
             pos = event.pos()
             i = self.index(pos.y())
-            col = next((j for j, (x, w) in enumerate(self.spans()) if x <= pos.x() < x + w), 0)
+            col = self.column_at(pos.x())
             tip = HEADINGS[col][2]
-            if i >= 0:
+            if self.heading.geometry().contains(pos):
+                if col:
+                    tip += "\n按住表头左右拖动排序，右键选择监控指标。"
+                else:
+                    tip = "角色列固定在最左侧。拖动角色名调整行序，右键表头选择监控指标。"
+            elif i >= 0:
                 s = self.rows[i]
                 a = self.profiles[s.pilot]
                 if col == 0:
@@ -244,12 +381,16 @@ class Board(QWidget):
                     )
                 elif col == 5:
                     tip += "\n" + s.repair_use.description
+                elif col == TYPE_COL and s.enabled:
+                    tip = type_tip(s.damage_types, s.width) + "\n双击查看承伤类型与攻击者"
                 if not s.enabled:
                     tip += "\n" + (s.session.error if s.session and s.session.error else s.reason)
-                elif s.coverage < s.width:
+                elif s.coverage < s.width and col not in (4, 6):
                     tip += f"\n当前窗口仅覆盖 {s.coverage}/{s.width} 秒，速率暂按完整窗口折算。"
                 if s.alert:
                     tip += "\n实战提示  " + s.alert
+            elif col == TYPE_COL and self.foot and pos.y() >= self.height() - self.foot:
+                tip = "有效角色合计\n" + type_tip(self.total_types, self.rows[0].width)
             QToolTip.showText(event.globalPos(), "<qt>" + escape(tip).replace("\n", "<br>") + "</qt>", self)
             return True
         return super().event(event)
@@ -291,7 +432,9 @@ class Board(QWidget):
         p.fillRect(0, y, self.width(), 1, QColor(EDGE))
         if selected or s.alert:
             p.fillRect(0, y + 1, 3, h - 1, QColor(RED if s.alert else AQUA))
-        for idx in (1, 3, 4, 7):
+        for idx in self.columns[1:]:
+            if idx != self.columns[1] and idx not in (1, 3, 4, 7):
+                continue
             x = spans[idx][0]
             p.fillRect(QRectF(x, y + 6, 1, h - 12), tone(EDGE, 195))
         x, w = spans[0]
@@ -335,7 +478,8 @@ class Board(QWidget):
                 sub = s.alert
             drawtext(p, QRectF(left, y + 34, avail, 20), sub, RED if s.alert else MUTED, 12)
         if not s.enabled:
-            for j, (x, w) in enumerate(spans[1:], 1):
+            for j in self.columns[1:]:
+                x, w = spans[j]
                 text = s.reason if j == 3 else "—"
                 drawtext(
                     p,
@@ -347,24 +491,16 @@ class Board(QWidget):
                     CENTER,
                 )
             return
-        self._ew(p, y, spans[3], s)
-        data = {
-            1: (s.net, sign_color(s.net)),
-            2: (s.margin, sign_color(s.margin)),
-            4: (s.rep_out, AQUA),
-            5: (s.efficiency, AQUA),
-            6: (s.rep_in, WHITE),
-            7: (s.dps, BLUE),
-            8: (s.incoming, RED),
-            9: (s.apply, LILAC),
-        }
-        for j, (n, color) in data.items():
+        for j in self.columns[1:]:
             x, w = spans[j]
-            if n is None or n == 0:
-                color = DIM if n is None else MUTED
-            value = fmt(n, True) if j in (1, 2) else rate(n, 0 if mini and j in (7, 8) else 1)
-            if j in (5, 9) and n is not None:
-                value = fmt(n, digits=0 if mini else 1) + "%"
+            if j == 3:
+                self._ew(p, y, spans[j], s)
+                continue
+            if j == TYPE_COL:
+                pad = 7 if mini else 13
+                paint_type_bars(p, QRectF(x + 3, y + pad, w - 6, h - 2 * pad), s.damage_types)
+                continue
+            value, color = metric_text(s, j, mini)
             ty = y
             graph = self._curves.get((i, j))
             has_graph = graph and any(v for v in graph if v is not None)
@@ -375,7 +511,7 @@ class Board(QWidget):
                     subtext = "待标定" if use.uncalibrated else f"{use.attempts} 次 · 零修 {use.zeros}"
             if not mini and j == 2 and s.margin is not None:
                 subtext = "峰值不足" if s.margin < 0 else "峰值余量"
-            if not mini and j == 9 and s.apply is not None and a.fit:
+            if not mini and j == 10 and s.apply is not None and a.fit:
                 subtext = "纸面 " + rate(a.fit.paper, 0)
             if has_graph or subtext:
                 ty = y - 8
@@ -386,7 +522,9 @@ class Board(QWidget):
             if has_graph:
                 numbers = [0.0, *(v for v in graph if v is not None)]
                 low, high = min(numbers), max(numbers)
-                stroke = (RED if low < 0 and n <= 0 else AQUA) if j == 1 else data[j][1] if n else MUTED
+                stroke = MUTED if color == DIM else color
+                if j == 1:
+                    stroke = RED if low < 0 and s.net <= 0 else AQUA
                 curve(p, QRectF(x + 12, y + h - 21, w - 24, 12), graph, low, high, stroke, 1.25, 24)
             elif subtext:
                 drawtext(p, QRectF(x + 1, y + h - 25, w - 2, 20), subtext, MUTED, 11, False, CENTER)
@@ -406,7 +544,8 @@ class Board(QWidget):
         t = f"{s.now - ew.at}s"
         pad = 7 if self.mini else 10
         box = QRectF(x + pad, y if self.mini else y + 10, w - pad - 4, self.row_height if self.mini else 24)
-        drawtext(p, box.adjusted(0, 0, -27, 0), text, color, 12 if self.mini else 14, True)
+        size = (11 if w < 106 else 12) if self.mini else 14
+        drawtext(p, box.adjusted(0, 0, -27, 0), text, color, size, True)
         drawtext(p, box.adjusted(0, 0, -5, 0), t, MUTED, 11 if self.mini else 12, False, RIGHT, EN)
         if not self.mini:
             more = f"  +{len(s.ew) - 1}" if len(s.ew) > 1 else ""
@@ -419,6 +558,9 @@ class Board(QWidget):
         rows = [s for s in self.rows if s.enabled]
         label = f"合计   {len(rows)} / {len(self.rows)}" if self.mini else f"合计    {len(rows)} 个有效角色"
         drawtext(p, QRectF(12, y, spans[0][1] - 14, self.foot), label, MUTED, 12, True)
+        if TYPE_COL in self.columns:
+            x, w = spans[TYPE_COL]
+            paint_type_bars(p, QRectF(x + 3, y + 6, w - 6, self.foot - 12), self.total_types)
         for j, k in (
             (1, "net"),
             (4, "rep_out"),
@@ -427,13 +569,16 @@ class Board(QWidget):
             (7, "dps"),
             (8, "incoming"),
         ):
-            items = [getattr(s, k) for s in rows]
+            if j not in self.columns:
+                continue
+            items = [value for s in rows if (value := getattr(s, k)) is not None]
             x, w = spans[j]
             if j == 5:
                 text = sum(items, RepairUse()).label(0 if self.mini else 1)
             else:
                 val = sum(items) if items else None
-                text = fmt(val, True) if j == 1 else rate(val, 0 if self.mini else 1)
+                digits = 0 if self.mini else 2 if j in (4, 6) else 1
+                text = fmt(val, True) if j == 1 else rate(val, digits)
             drawtext(
                 p,
                 QRectF(x + 1, y, w - 2, self.foot),

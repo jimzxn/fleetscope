@@ -4,16 +4,18 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right, insort_right
 from collections import Counter, defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from operator import attrgetter
 from pathlib import Path
 
+from .damage_types import Profile, damage_profile
 from .efficiency import ModulePeaks, SupportPeaks
 from .events import CAP_WEIGHTS, EW_KINDS, REPAIRS_IN, REPAIRS_OUT, Event, Header, Record, Transit
 from .neutralizers import IncomingNeutPeaks, IncomingNeutUse, NeutPeaks, NeutUse
 from .profiles import Pilot
 from .reader import Batch
 from .repairs import RepairPeaks, RepairUse
+from .rounds import ROUND_KINDS, LiveRounds, latest, track_key
 
 AT = attrgetter("at")
 HISTORY = 300
@@ -85,6 +87,9 @@ class Session:
             self.pulses.append(r.at)
         elif self.pulses[-1] > r.at:
             insort_right(self.pulses, r.at)
+        if r.transit:
+            before = bisect_right(self.events, r.at, key=AT) - bisect_left(self.events, r.at, key=AT)
+            insort_right(self.navigation, replace(r.transit, before=before), key=AT)
         ev = r.event
         if not ev:
             return
@@ -103,6 +108,8 @@ class Session:
         lower = now - KEEP
         if self.events and self.events[0].at < lower:
             del self.events[: bisect_left(self.events, lower, key=AT)]
+        if self.navigation and self.navigation[0].at < lower:
+            del self.navigation[: bisect_left(self.navigation, lower, key=AT)]
         if len(self.pulses) > 1 and self.pulses[0] < lower:
             del self.pulses[: max(0, bisect_left(self.pulses, lower) - 1)]
         self.recent_alerts = {k: v for k, v in self.recent_alerts.items() if v >= now - ALERT_AGE}
@@ -115,6 +122,18 @@ class Session:
     def last_at(self, now: int) -> int:
         i = bisect_right(self.pulses, now)
         return self.pulses[i - 1] if i else 0
+
+    def round_history(self, lower: int, now: int) -> LiveRounds:
+        # A heavy neutralizer's interval can easily exceed the entire UI window.
+        start = max(lower, now - KEEP)
+        first = bisect_left(self.events, start, key=AT)
+        for nav in reversed(self.navigation):
+            if nav.at < start:
+                break
+            if nav.at <= now and nav.origin:
+                first = bisect_left(self.events, nav.at, key=AT) + nav.before
+                break
+        return LiveRounds(self.events[first : bisect_right(self.events, now, key=AT)])
 
 
 class LiveFleet:
@@ -184,9 +203,13 @@ class Snapshot:
     events: list[Event] = field(default_factory=list)
     ew: list[Event] = field(default_factory=list)
     sums: Counter = field(default_factory=Counter)
+    damage_types: Counter[Profile] = field(default_factory=Counter)
     net: float = 0
-    rep_out: float = 0
-    rep_in: float = 0
+    rep_out: float | None = 0
+    rep_in: float | None = 0
+    neut_out: float | None = 0
+    neut_in: float | None = 0
+    rounds: LiveRounds = field(default_factory=LiveRounds)
     repair_use: RepairUse = field(default_factory=RepairUse)
     neut_use: NeutUse = field(default_factory=NeutUse)
     in_neut_use: IncomingNeutUse = field(default_factory=IncomingNeutUse)
@@ -209,12 +232,31 @@ class Snapshot:
             return []
         return self.session.between(self.now - seconds + 1, self.now)
 
+    def round_rate(self, event: Event) -> float | None:
+        batches = self.rounds.tracks.get(track_key(event), [])
+        if len(batches) == 1 and self.now - batches[0].start < self.width:
+            return None
+        return latest(batches, self.now) or 0.0
+
+    def module_events(self) -> list[Event]:
+        """Keep a row visible while its last rate outlives the raw statistics window."""
+        return self.events + [
+            e
+            for key, e in self.rounds.last.items()
+            if self.now - e.at >= self.width and latest(self.rounds.tracks[key], self.now) is not None
+        ]
+
     def series(self, keys: dict[str, int], seconds=40, span: int = 1) -> list[float | None]:
-        """Windowed values sampled once per second. Missing coverage stays blank."""
+        """Sample the displayed rates once per second. Missing coverage stays blank."""
         lower = self.now - seconds - span + 2
         by_second = [0.0] * (seconds + span - 1)
         if not self.session or not self.enabled:
             return [None] * seconds
+        if keys and keys.keys() <= ROUND_KINDS and all(v == 1 for v in keys.values()):
+            return [
+                self.rounds.total(keys, at, self.width) if at >= self.lower else None
+                for at in range(self.now - seconds + 1, self.now + 1)
+            ]
         for ev in self.session.between(max(self.lower, lower), self.now):
             by_second[ev.at - lower] += ev.amount * keys.get(ev.kind, 0)
         accum = 0.0
@@ -269,9 +311,14 @@ def snapshot(
     ]
     for e in s.events:
         s.sums[e.kind] += e.amount
+        if e.kind == "hit_in" and e.amount:
+            s.damage_types[damage_profile(e.module)] += e.amount
     s.net = sum(s.sums[k] * weight for k, weight in CAP_WEIGHTS.items()) / width
-    s.rep_out = sum(s.sums[k] for k in REPAIRS_OUT) / width
-    s.rep_in = sum(s.sums[k] for k in REPAIRS_IN) / width
+    s.rounds = session.round_history(s.lower, now)
+    s.rep_out = s.rounds.total(REPAIRS_OUT, now, width)
+    s.rep_in = s.rounds.total(REPAIRS_IN, now, width)
+    s.neut_out = s.rounds.total({"neut_out"}, now, width)
+    s.neut_in = s.rounds.total({"neut_in"}, now, width)
     s.repair_use = session.repair_peaks.measure(s.events, now)
     s.neut_use = session.neut_peaks.measure(s.events, now)
     s.in_neut_use = session.in_neut_peaks.measure(s.events, now)
